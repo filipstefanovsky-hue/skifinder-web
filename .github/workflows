@@ -1,0 +1,70 @@
+name: Update data and publish site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # every 30 minutes, 6:00-22:00 Slovenian winter time (times here are UTC)
+    - cron: "7,37 5-21 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install requests beautifulsoup4
+
+      - name: Restore coordinates and prices from the last run
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            scraper/cache.json
+            scraper/details.json
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
+      - name: Read Snezni telefon and Holidayinfo
+        working-directory: scraper
+        run: python build_data.py ../site/data/live.json
+
+      - name: Keep coordinates and prices for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            scraper/cache.json
+            scraper/details.json
+          key: data-${{ github.run_id }}
+
+      - name: Assemble site
+        run: cp index.html core.js site/
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
