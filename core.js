@@ -1,0 +1,524 @@
+/*
+  Ski Finder core — the same logic as ski_finder.py, in JavaScript, so the Android app
+  needs no server. Used by index.html when running inside the app (Capacitor), or in a
+  browser with ?local=1. On desktop, server.py is still used by default.
+
+  Inside the app, Capacitor's native HTTP is switched on (capacitor.config.json), so
+  fetch() goes through Android, not the browser engine: no CORS limits, which lets us
+  read Snežni telefon directly.
+*/
+(function () {
+  "use strict";
+
+  const ST_BASE = "https://www.snezni-telefon.si";
+  const LR_INDEX = "https://liftradar.eu/json/index.json";
+  const LR_REPORT = ref => `https://liftradar.eu/json/${ref}.json`;   // ref = "<country>/<id>"
+  const HI_BASE = "https://www.holidayinfo.sk";
+  const SOURCE_TTL = 15 * 60 * 1000;
+  const UA = "SkiFinder/1.0 (personal Android app)";
+  // On a plain website (GitHub Pages) the browser may only read sources that allow it (CORS):
+  // LiftRadar, Open-Meteo, OSRM, Nominatim, Photon. Snežni telefon and Holidayinfo only work in the app.
+  // There a scheduled GitHub job reads those two sites every 30 minutes and leaves data/live.json next to
+  // the page; the website takes their resorts from that file (no prices on the website).
+  let webOnly = false;
+  const pageSources = () => !webOnly;
+  async function snapshot(source) {
+    const d = await cached("snapshot", async () => {
+      const r = await fetch("data/live.json", { cache: "no-cache" });
+      if (!r.ok) throw new Error(`data/live.json: HTTP ${r.status}`);
+      return r.json();
+    }, 5 * 60 * 1000);
+    const out = {};
+    for (const o of d.sources?.[source] || []) out[o.slug] = newResort({ ...o, refs: o.refs || {}, warnings: o.warnings || [], aliases: o.aliases || [] });
+    return out;
+  }
+
+  const KNOWN_SLUGS = {
+    "rogla": "Rogla", "vogel": "Vogel", "cerkno": "Cerkno",
+    "mariborsko-pohorje": "Mariborsko Pohorje", "kranjska-gora": "Kranjska Gora",
+    "kanin": "Kanin", "stari-vrh": "Stari vrh", "velika-planina": "Velika planina",
+    "kope": "Kope", "trije-kralji": "Trije Kralji", "bukovnik": "Bukovnik",
+    "skibor-crnivrh": "Ski Bor Črni Vrh", "celjska-koca": "Celjska koča",
+    "sd-sentjost": "Šentjošt", "crna-na-koroskem": "Črna na Koroškem",
+    "bukovica": "Bukovica", "soriska-planina": "Soriška planina",
+    "bad-kleinkirchheim": "Bad Kleinkirchheim", "nassfeld": "Nassfeld",
+    "katschberg": "Katschberg", "kozji-hrbet": "Kozji hrbet", "goldeck": "Goldeck",
+    "kotlje": "Kotlje", "platak": "Platak", "mojstrana": "Mojstrana",
+    "sc-rudno": "Rudno", "straza-bled": "Straža Bled", "krvavec": "Krvavec",
+    "gerlitzen": "Gerlitzen", "izver-sodrazica": "Izver Sodražica",
+    "ribnisko-pohorje": "Ribniško Pohorje", "sc-gace": "Gače", "golte": "Golte",
+    "oc-jahorina": "OC Jahorina", "ravne-na-koroskem": "Ravne na Koroškem",
+    "kamna-gorica": "Kamna Gorica",
+  };
+  const TIME_RANGE = "(\\d{1,2}[:.]\\d{2})\\s*[-–]\\s*(\\d{1,2}[:.]\\d{2})";
+
+  // ------------------------------------------------------------------ storage
+  const ls = {
+    get(k, d) { try { const v = localStorage.getItem("skifinder." + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("skifinder." + k, JSON.stringify(v)); } catch {} },
+  };
+
+  // ------------------------------------------------------------------ http with short cache
+  const mem = new Map();
+  async function cached(key, loader, ttl = SOURCE_TTL) {
+    const hit = mem.get(key);
+    if (hit && Date.now() - hit.t < ttl) return hit.v;
+    const v = await loader();
+    mem.set(key, { t: Date.now(), v });
+    return v;
+  }
+  async function getText(url) {
+    return cached(url, async () => {
+      const r = await fetch(url, { headers: { "User-Agent": UA, "Accept-Language": "sl,en;q=0.8" } });
+      if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
+      return r.text();
+    });
+  }
+  // page text with line breaks kept (DOMParser documents have no layout, so no innerText)
+  function pageText(html) {
+    const withBreaks = html.replace(/<(br|\/p|\/div|\/tr|\/li|\/h[1-6]|\/section|\/table)\b[^>]*>/gi, "$&\n").replace(/<\/t[dh]>/gi, " $&");
+    return new DOMParser().parseFromString(withBreaks, "text/html").body?.textContent || "";
+  }
+  async function getJson(url, ttl) {
+    return cached(url, async () => {
+      const r = await fetch(url, { headers: { "User-Agent": UA } });
+      if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
+      return r.json();
+    }, ttl);
+  }
+
+  // ------------------------------------------------------------------ helpers
+  const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+  function norm(s) {
+    s = String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    s = s.replace(/^(sc|sd|oc|ski)[- ]/, "");
+    return s.replace(/[^a-z0-9]+/g, "");
+  }
+  function haversine(a, b) {
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function newResort(o) {
+    return Object.assign({
+      slug: "", name: "", url: "", status: "unknown", hours: null, lifts_open: null, lifts_total: null,
+      slopes_open: null, slopes_total: null, night: null, snow_cm: null, lat: null, lon: null,
+      coord_source: null, source: "snezni-telefon", checked_at: null, drive_min: null, drive_km: null,
+      warnings: [], aliases: [], refs: {},
+    }, o);
+  }
+  const reallyOpen = r => r.status === "open" && (r.lifts_open == null || r.lifts_open > 0);
+
+  // ------------------------------------------------------------------ Snežni telefon
+  function parseStatusText(text, r) {
+    const low = clean(text).toLowerCase();
+    let m = low.match(/danes\s*(ne obratuje|obratuje|zaprto|odprto)/);
+    if (m) r.status = (m[1] === "ne obratuje" || m[1] === "zaprto") ? "closed" : "open";
+    if (r.status === "open") {
+      m = low.match(new RegExp("obratuje\\s*\\(?\\s*" + TIME_RANGE));
+      if (m) r.hours = `${m[1].replace(".", ":")}-${m[2].replace(".", ":")}`;
+    }
+    m = low.match(/naprave\D{0,15}?(\d+)\s*\/\s*(\d+)/);
+    if (m) { r.lifts_open = +m[1]; r.lifts_total = +m[2]; }
+    m = low.match(/proge\D{0,15}?(\d+)\s*\/\s*(\d+)/);
+    if (m) { r.slopes_open = +m[1]; r.slopes_total = +m[2]; }
+    m = low.match(new RegExp("no[čc]na smuka\\s*:?\\s*(ne obratuje|" + TIME_RANGE + ")"));
+    if (m) r.night = m[1].startsWith("ne") ? "closed" : `${m[2].replace(".", ":")}-${m[3].replace(".", ":")}`;
+    m = low.match(/(?:sne[žz]n[ae] odeja|sneg)\D{0,15}?(\d{1,3})\s*cm/) || low.match(/(\d{1,3})\s*cm/);
+    if (m) r.snow_cm = +m[1];
+  }
+
+  function slugFromHref(href) {
+    href = String(href || "").split("?")[0].split("#")[0].replace(/\/+$/, "");
+    if (href.startsWith(ST_BASE)) href = href.slice(ST_BASE.length);
+    if (!href.startsWith("/") || (href.match(/\//g) || []).length !== 1) return null;
+    return href.slice(1) || null;
+  }
+
+  function findBlock(anchor, ownSlug, allSlugs) {
+    let node = anchor;
+    for (let k = 0; k < 8; k++) {
+      node = node.parentElement;
+      if (!node) return null;
+      const text = (node.textContent || "").toLowerCase();
+      const others = new Set([...node.querySelectorAll("a[href]")].map(a => slugFromHref(a.getAttribute("href"))));
+      others.delete(ownSlug);
+      for (const o of others) if (o && allSlugs.has(o)) return null;
+      if (text.includes("danes") && (text.includes("proge") || text.includes("obratuje"))) return node;
+    }
+    return null;
+  }
+
+  async function scrapeSnezni() {
+    const html = await getText(ST_BASE + "/");
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const anchors = new Map();
+    for (const a of doc.querySelectorAll("a[href]")) {
+      const s = slugFromHref(a.getAttribute("href"));
+      if (s) { if (!anchors.has(s)) anchors.set(s, []); anchors.get(s).push(a); }
+    }
+    const all = new Set([...Object.keys(KNOWN_SLUGS), ...anchors.keys()]);
+    const out = {};
+    for (const slug of [...all].sort()) {
+      for (const a of anchors.get(slug) || []) {
+        const block = findBlock(a, slug, all);
+        if (!block) continue;
+        const text = clean(a.textContent);
+        const name = text.length > 2 && text.length < 40 && !/\d/.test(text) ? text : (KNOWN_SLUGS[slug] || slug);
+        const r = newResort({ slug, name, url: `${ST_BASE}/${slug}`, refs: { "snezni-telefon": slug } });
+        parseStatusText(block.textContent, r);
+        if (r.status !== "unknown") { out[slug] = r; break; }
+      }
+    }
+    return out;
+  }
+
+  async function sneznAddress(r) {
+    try {
+      const html = await getText(r.url);
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const text = doc.body ? doc.body.innerText || doc.body.textContent : "";
+      const m = text.match(/Lokacija:\s*([^\n]+)/);
+      return m ? clean(m[1]) : null;
+    } catch (e) { r.warnings.push(`resort page failed: ${e.message}`); return null; }
+  }
+
+  // ------------------------------------------------------------------ Holidayinfo.sk (Slovakia)
+  const SK_ANCHORS = [[48.15, 17.11], [48.75, 19.45], [48.72, 21.26]];   // Bratislava, centre, Košice
+  const HI_NOT_RESORTS = new Set(["en", "sk", "cz", "de", "pl", "hu", "lanovky", "zjazdovky", "kamery", "aquaparky", "pocasie",
+                                  "magazin", "snehove-spravy", "kontakt", "reklama", "o-nas", "lyziarske-strediska"]);
+  const DAYS = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6, po: 0, ut: 1, st: 2, "št": 3, pi: 4, so: 5, ne: 6 };
+  const nearSlovakia = (home, radius) => Math.min(...SK_ANCHORS.map(a => haversine(home, a))) <= radius + 60;
+  function hiSlug(href) {
+    href = String(href || "").split("?")[0].split("#")[0].replace(/\/+$/, "");
+    if (href.startsWith(HI_BASE)) href = href.slice(HI_BASE.length);
+    const m = href.match(/^\/(?:en\/)?([a-z0-9-]+)$/);
+    return m && !HI_NOT_RESORTS.has(m[1]) ? m[1] : null;
+  }
+  function dayInRange(text) {
+    const m = String(text).toLowerCase().match(/([a-zšč]{2,3})\.?\s*[-–]\s*([a-zšč]{2,3})/);
+    if (!m || !(m[1] in DAYS) || !(m[2] in DAYS)) return null;
+    const a = DAYS[m[1]], b = DAYS[m[2]], today = (new Date().getDay() + 6) % 7;
+    return a <= b ? a <= today && today <= b : today >= a || today <= b;
+  }
+  async function fetchHolidayinfo() {
+    const doc = new DOMParser().parseFromString(await getText(HI_BASE + "/en/lanovky"), "text/html");
+    const anchors = new Map();
+    for (const a of doc.querySelectorAll("a[href]")) {
+      const sl = hiSlug(a.getAttribute("href"));
+      if (sl) { if (!anchors.has(sl)) anchors.set(sl, []); anchors.get(sl).push(a); }
+    }
+    const all = new Set(anchors.keys()), out = {};
+    for (const [sl, links] of anchors) {
+      for (const a of links) {
+        const name = clean(a.textContent);
+        if (name.length < 3) continue;
+        let node = a, block = null;
+        for (let k = 0; k < 8; k++) {
+          node = node.parentElement; if (!node) break;
+          const others = [...node.querySelectorAll("a[href]")].map(x => hiSlug(x.getAttribute("href"))).filter(x => x && x !== sl);
+          if (others.some(o => all.has(o))) break;
+          if ((node.textContent || "").toLowerCase().includes("operation")) { block = node; break; }
+        }
+        if (!block) continue;
+        const low = clean(block.textContent).toLowerCase();
+        const r = newResort({ slug: sl, name, url: `${HI_BASE}/${sl}`, source: "holidayinfo", refs: { holidayinfo: sl } });
+        const m = low.match(/operation\s*(\d+)\s*\/\s*(\d+)/);
+        if (m) { r.lifts_open = +m[1]; r.lifts_total = +m[2]; r.status = r.lifts_open > 0 ? "open" : "closed"; }
+        else {
+          const op = low.split("operation")[1].slice(0, 30), today = dayInRange(op);
+          r.status = today ? "open" : today === false || /closed|zatvor/.test(op) ? "closed" : "unknown";
+          if (today != null) r.warnings.push(`Operates ${op.trim().split(/\s+/)[0]} only`);
+        }
+        out[sl] = r; break;
+      }
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ LiftRadar
+  async function fetchLiftradar(home, radiusKm, countries) {
+    const data = await getJson(LR_INDEX, 3600 * 1000);              // LiftRadar: each file at most once an hour
+    const items = Array.isArray(data) ? data : (data.resorts || data.items || []);
+    const out = {};
+    for (const it of items) {
+      const loc = it.location || {};
+      if (loc.lat == null || loc.lon == null || haversine(home, [loc.lat, loc.lon]) > radiusKm) continue;
+      if (countries && !countries.has(String(it.country || "").toLowerCase())) continue;
+      const lifts = it.lifts || {}, slopes = it.slopes || {}, snow = it.snow || {};
+      out[it.id] = newResort({
+        slug: it.id, name: it.name || it.id,
+        url: `https://liftradar.eu/resort.html?r=${it.country}/${it.id}`,
+        status: it.status === "open" ? "open" : it.status === "closed" ? "closed" : "unknown",
+        lifts_open: lifts.open ?? null, lifts_total: lifts.total ?? null,
+        slopes_open: slopes.open ?? null, slopes_total: slopes.total ?? null,
+        snow_cm: snow.mountain_cm ?? null, lat: loc.lat, lon: loc.lon,
+        coord_source: "source", source: "liftradar", checked_at: it.checked_at || null,
+        aliases: (it.aliases || []).map(norm), refs: { liftradar: `${String(it.country || "").toLowerCase()}/${it.id}` },
+      });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ merge (priority order)
+  const STATUS_FIELDS = ["status", "hours", "lifts_open", "lifts_total", "slopes_open", "slopes_total", "night", "snow_cm", "checked_at"];
+  function mergeSources(sources) {
+    const merged = [], keys = [];
+    for (const [srcName, items] of sources) {
+      for (const r of Object.values(items)) {
+        const rk = new Set([norm(r.slug), norm(r.name), ...r.aliases]);
+        let hit = -1;
+        for (let i = 0; i < merged.length; i++) {
+          const m = merged[i];
+          if ([...rk].some(k => keys[i].has(k)) ||
+              (r.lat != null && m.lat != null && haversine([r.lat, r.lon], [m.lat, m.lon]) < 3)) { hit = i; break; }
+        }
+        if (hit < 0) { r.source = srcName; merged.push(r); keys.push(rk); continue; }
+        const m = merged[hit];
+        rk.forEach(k => keys[hit].add(k));
+        m.source = `${m.source}+${srcName}`;
+        if (m.status === "unknown" && r.status !== "unknown") STATUS_FIELDS.forEach(f => { m[f] = r[f]; });
+        else STATUS_FIELDS.forEach(f => { if (m[f] == null && r[f] != null) m[f] = r[f]; });
+        if (r.lat != null && (m.lat == null || (m.coord_source !== "source" && r.coord_source === "source"))) {
+          m.lat = r.lat; m.lon = r.lon; m.coord_source = r.coord_source;
+        }
+        m.warnings.push(...r.warnings);
+        for (const [k, v] of Object.entries(r.refs || {})) if (!(k in m.refs)) m.refs[k] = v;
+      }
+    }
+    return merged;
+  }
+
+  // ------------------------------------------------------------------ geo
+  let lastGeocode = 0;
+  async function geocode(q, countries = "si,at,hr,it,ba,sk,cz,pl,hu") {
+    const wait = 1100 - (Date.now() - lastGeocode);     // Nominatim: max 1 request per second
+    if (wait > 0) await sleep(wait);
+    lastGeocode = Date.now();
+    const qs = new URLSearchParams({ q, format: "json", limit: 1 });
+    if (countries) qs.set("countrycodes", countries);
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?${qs}`, { headers: { "User-Agent": UA } });
+    if (!r.ok) throw new Error(`nominatim ${r.status}`);
+    const hits = await r.json();
+    return hits.length ? [+hits[0].lat, +hits[0].lon] : null;
+  }
+
+  async function resolveCoords(resorts, log) {
+    const coords = ls.get("coords", {});
+    let changed = false;
+    for (const r of resorts) {
+      if (r.lat != null) continue;
+      if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
+      log(`  locating ${r.name} …`);
+      const slovak = r.refs.holidayinfo && !r.refs["snezni-telefon"];
+      const address = slovak || !pageSources() ? null : await sneznAddress(r);
+      let found = null, source = null;
+      const tries = slovak ? [[`${r.name}, Slovakia`, "name"], [`${r.name} lyžiarske stredisko`, "name"], [r.name, "name"]]
+                           : [[address, "address"], [`${r.name} smučišče`, "name"], [r.name, "name"]];
+      for (const [q, src] of tries) {
+        if (!q) continue;
+        try { found = await geocode(q); } catch (e) { r.warnings.push(`geocoding failed: ${e.message}`); break; }
+        if (found) { source = `${src}: ${q}`; break; }
+      }
+      if (found) {
+        [r.lat, r.lon] = found; r.coord_source = source;
+        coords[r.slug] = { lat: found[0], lon: found[1], source }; changed = true;
+      } else r.warnings.push("no coordinates found");
+    }
+    if (changed) ls.set("coords", coords);
+  }
+
+  async function driveTimes(home, rows) {
+    let pts = rows.filter(r => r.lat != null).sort((a, b) => haversine(home, [a.lat, a.lon]) - haversine(home, [b.lat, b.lon]));
+    for (const r of pts.slice(90)) { r.drive_km = +haversine(home, [r.lat, r.lon]).toFixed(1); r.warnings.push("straight-line distance, not driving"); }
+    pts = pts.slice(0, 90);
+    if (!pts.length) return;
+    const coords = [`${home[1]},${home[0]}`, ...pts.map(r => `${r.lon},${r.lat}`)].join(";");
+    try {
+      const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=duration,distance`, { headers: { "User-Agent": UA } });
+      if (!r.ok) throw new Error(`osrm ${r.status}`);
+      const d = await r.json();
+      pts.forEach((p, i) => {
+        const s = d.durations[0][i + 1], k = d.distances[0][i + 1];
+        p.drive_min = s != null ? Math.round(s / 60) : null;
+        p.drive_km = k != null ? +(k / 1000).toFixed(1) : null;
+      });
+    } catch (e) {
+      for (const p of pts) { p.drive_km = +haversine(home, [p.lat, p.lon]).toFixed(1); p.warnings.push("straight-line distance, not driving"); }
+    }
+  }
+
+  async function route(home, dest) {
+    const url = `https://router.project-osrm.org/route/v1/driving/${home[1]},${home[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson`;
+    const d = await getJson(url);
+    if (d.code !== "Ok" || !d.routes || !d.routes.length) throw new Error(d.message || "no route found");
+    const best = d.routes[0];
+    return { coords: best.geometry.coordinates.map(([lon, lat]) => [lat, lon]),
+             minutes: Math.round(best.duration / 60), km: +(best.distance / 1000).toFixed(1) };
+  }
+
+  // ------------------------------------------------------------------ main search
+  async function findResorts({ home, radius = 250, countries = null, includeClosed = false, maxMin = 0, top = 0 }, log = () => {}) {
+    const sources = [
+      ["snezni-telefon", async () => {
+        if (haversine(home, [46.05, 14.5]) > radius + 100 || (countries && !countries.has("si"))) return {};
+        const st = pageSources() ? await scrapeSnezni() : await snapshot("snezni-telefon");
+        if (!Object.keys(st).length) log("! No resorts parsed from Snežni telefon - its page layout may have changed.");
+        return st;
+      }],
+      ["holidayinfo", async () => (!nearSlovakia(home, radius) || (countries && !countries.has("sk"))) ? {}
+                                   : pageSources() ? fetchHolidayinfo() : snapshot("holidayinfo")],
+      ["liftradar", () => fetchLiftradar(home, radius, countries)],
+    ];
+    const collected = [];
+    for (const [name, fn] of sources) {
+      let items = {};
+      try { items = await fn(); } catch (e) { log(`! ${name} failed: ${e.message}`); }
+      log(`  ${name}: ${Object.keys(items).length} resorts`);
+      collected.push([name, items]);
+    }
+    const merged = mergeSources(collected);
+    await resolveCoords(merged, log);
+    let rows = merged.filter(r => r.lat == null || haversine(home, [r.lat, r.lon]) <= radius);
+    if (!includeClosed) rows = rows.filter(r => r.status === "open");
+    await driveTimes(home, rows);
+    if (maxMin) rows = rows.filter(r => r.drive_min != null && r.drive_min <= maxMin);
+    rows.sort((a, b) =>
+      (includeClosed ? (reallyOpen(a) ? 0 : 1) - (reallyOpen(b) ? 0 : 1) : 0) ||
+      (a.drive_min ?? 1e9) - (b.drive_min ?? 1e9) || (a.drive_km ?? 1e9) - (b.drive_km ?? 1e9));
+    if (top) rows = rows.slice(0, top);
+    return rows.map(r => { const o = { ...r, really_open: reallyOpen(r) }; delete o.aliases; return o; });
+  }
+
+  // ------------------------------------------------------------------ details for one resort
+  const num = x => { if (!x) return null; const v = parseFloat(String(x).replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? null : v; };
+  const SOCIAL = /facebook|instagram|youtube|twitter|x\.com|tiktok|whatsupcams|arso|accuweather|weather\.com|google|snezni-telefon|holidayinfo|liftradar|apple\.com/i;
+  function officialSite(doc) {
+    for (const a of doc.querySelectorAll("a[href]")) {
+      const href = a.getAttribute("href") || "", text = clean(a.textContent);
+      if (/^https?:/.test(href) && !SOCIAL.test(href) && /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(text)) return href;
+    }
+    return null;
+  }
+  async function details(refs) {
+    const out = { website: null, prices: null, extra: {}, links: {} };
+    if (!pageSources()) {                 // website: prices and sites from the daily job
+      try {
+        const all = await cached("snapshot-details", async () => {
+          const r = await fetch("data/details.json", { cache: "no-cache" });
+          return r.ok ? r.json() : {};
+        }, 60 * 60 * 1000);
+        for (const src of ["snezni-telefon", "holidayinfo"]) {
+          const hit = refs[src] && all[`${src}:${refs[src]}`];
+          if (!hit) continue;
+          out.prices = out.prices || hit.prices || null;
+          out.website = out.website || hit.website || null;
+          out.links[src] = src === "holidayinfo" ? `${HI_BASE}/${refs[src]}` : `${ST_BASE}/${refs[src]}`;
+        }
+      } catch {}
+    }
+    if (refs.liftradar) {
+      try {
+        const d = await getJson(LR_REPORT(refs.liftradar), 3600 * 1000);
+        if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("no report for this resort");
+        const snow = d.snow || {}, av = d.avalanche || {};
+        out.website = d.website || out.website || null;
+        out.extra = { last_snowfall: snow.last_snowfall ?? null, condition: snow.condition ?? null, fresh_cm: snow.fresh_cm ?? null,
+                      slopes_by_difficulty: d.slopes_by_difficulty ?? null, avalanche_level: av.danger_level ?? null, avalanche: av.danger ?? null };
+        out.links.liftradar = `https://liftradar.eu/resort.html?r=${refs.liftradar}`;
+      } catch (e) { out.extra.error = `LiftRadar: ${e.message}`; }
+    }
+    if (refs["snezni-telefon"] && pageSources()) {
+      const url = `${ST_BASE}/${refs["snezni-telefon"]}`;
+      out.links["snezni-telefon"] = url;
+      try {
+        const html = await getText(url), text = pageText(html), low = text.toLowerCase();
+        const seg = low.includes("cenik") ? text.slice(low.indexOf("cenik")) : "";
+        const day = seg.match(/Dnevna karta[\s\S]*?Odrasli:\s*([\d.,]+)\s*€[\s\S]*?Otroci:\s*([\d.,]+)\s*€/);
+        const season = seg.match(/Sezonska karta[\s\S]*?Odrasli:\s*([\d.,]+)\s*€(?:[\s\S]*?Otroci:\s*([\d.,]+)\s*€)?/);
+        if (day || season) out.prices = { source: "snezni-telefon", url, currency: "€", season_label: null, note: null,
+          day: day ? { adult: num(day[1]), child: num(day[2]) } : null, season: season ? { adult: num(season[1]), child: num(season[2]) } : null };
+        out.website = out.website || officialSite(new DOMParser().parseFromString(html, "text/html"));
+      } catch (e) { out.extra.error = `Snežni telefon: ${e.message}`; }
+    }
+    if (refs.holidayinfo && pageSources()) {
+      out.links.holidayinfo = `${HI_BASE}/${refs.holidayinfo}`;
+      try {
+        const flat = clean(pageText(await getText(`${HI_BASE}/en/${refs.holidayinfo}`)));
+        if (!out.website) { const m = flat.match(/Web:\s*(\S+)/); if (m) { const w = m[1].replace(/[.,]$/, ""); out.website = /^http/.test(w) ? w : "https://" + w; } }
+        const title = flat.match(/skipas[a-z]*\s+(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA)\s+(\d{4}\/\d{2,4})/);
+        const day = flat.match(/\b1 (?:day|deň)\b\s+([\d.,]+)(?:\s+([\d.,]+))?/i);
+        const season = flat.match(/Season(?:al)?[^\d]{0,40}?\s([\d.,]+)(?:\s+([\d.,]+))?/i);
+        if ((day || season) && !out.prices) {
+          const t = title?.[1], h = head?.[1];
+          out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null,
+            note: t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its table says ${h}; check the resort's site.` : null,
+            day: day ? { adult: num(day[1]), child: num(day[2]) } : null, season: season ? { adult: num(season[1]), child: num(season[2]) } : null };
+        }
+        const sn = flat.match(/Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?/);
+        if (sn) { out.extra.snow_cm = +sn[1]; out.extra.condition = out.extra.condition || (sn[2] || "").trim() || null; }
+        const wd = new Date().toLocaleDateString("en-GB", { weekday: "long" });
+        const hrs = flat.match(new RegExp(wd + ":\\s*(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2})(?:\\s+(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2}))?"));
+        if (hrs) out.extra.hours_today = [hrs[1], hrs[2]].filter(Boolean).map(x => x.replace(/\s/g, "")).join(" and ");
+      } catch (e) { out.extra.error = `Holidayinfo: ${e.message}`; }
+    }
+    return out;
+  }
+
+  // current status of specific resorts (saved / hidden), wherever they are - no search radius
+  async function findByKeys(keys, home, log = () => {}) {
+    const want = new Set(keys);
+    if (!want.size) return [];
+    const anywhere = home || [47, 11];
+    const collected = [];
+    const list = pageSources() ? [["snezni-telefon", scrapeSnezni], ["holidayinfo", fetchHolidayinfo]]
+                               : [["snezni-telefon", () => snapshot("snezni-telefon")], ["holidayinfo", () => snapshot("holidayinfo")]];
+    for (const [name, fn] of [...list, ["liftradar", () => fetchLiftradar(anywhere, 20000, null)]]) {
+      let items = {};
+      try { items = await fn(); } catch (e) { log(`! ${name} failed: ${e.message}`); }
+      collected.push([name, items]);
+    }
+    const rows = mergeSources(collected).filter(r => want.has(r.slug));
+    await resolveCoords(rows, log);
+    if (home) await driveTimes(home, rows);
+    rows.sort((a, b) => (reallyOpen(a) ? 0 : 1) - (reallyOpen(b) ? 0 : 1) || (a.drive_min ?? 1e9) - (b.drive_min ?? 1e9) || a.name.localeCompare(b.name));
+    return rows.map(r => { const o = { ...r, really_open: reallyOpen(r) }; delete o.aliases; return o; });
+  }
+
+  // same shapes as server.py's /api endpoints
+  window.SkiCore = {
+    async byKeys({ keys, lat, lon }) {
+      const messages = [];
+      const home = lat != null && lon != null ? [lat, lon] : null;
+      const resorts = await findByKeys(keys, home, m => messages.push(m));
+      return { generated: new Date().toISOString(), home: home ? { lat, lon } : null, messages, resorts };
+    },
+    async resorts({ lat, lon, radius, closed, maxMin, countries }) {
+      const messages = [];
+      const set = countries ? new Set(countries.split(",").map(c => c.trim().toLowerCase()).filter(Boolean)) : null;
+      const resorts = await findResorts({ home: [lat, lon], radius, countries: set && set.size ? set : null,
+                                          includeClosed: !!closed, maxMin: +maxMin || 0 }, m => messages.push(m));
+      return { generated: new Date().toISOString(), home: { lat, lon }, radius_km: radius, messages, resorts };
+    },
+    async geocode(q) {
+      const places = ls.get("places", {});
+      if (!places[q]) {
+        const found = await geocode(q, null);
+        if (!found) throw new Error(`'${q}' not found`);
+        places[q] = { lat: found[0], lon: found[1] };
+        ls.set("places", places);
+      }
+      return { query: q, ...places[q] };
+    },
+    route(from, to) { return route(from, to); },
+    details(refs) { return details(refs || {}); },
+    setWebOnly(v) { webOnly = !!v; },
+    get webOnly() { return webOnly; },
+    _test: { fetchHolidayinfo, nearSlovakia, dayInRange },
+    // exposed for testing
+    _parseStatusText: parseStatusText, _mergeSources: mergeSources, _norm: norm,
+  };
+})();

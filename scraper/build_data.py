@@ -1,0 +1,52 @@
+"""Run by the scheduled GitHub job: reads Snežni telefon (Slovenia) and Holidayinfo.sk (Slovakia)
+and writes site/data/live.json (open/closed, every run) and site/data/details.json (prices and
+official websites, refreshed once a day, one resort page per second). Coordinates and details are
+kept between runs in cache.json and details.json, which the workflow saves."""
+import json, sys, time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import ski_finder as sf
+
+out_file = Path(sys.argv[1] if len(sys.argv) > 1 else "site/data/live.json")
+DETAILS_FILE = Path(__file__).with_name("details.json")
+DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this (so once a day)
+found: dict[str, list] = {}
+cache = sf.load_json(sf.CACHE_FILE, {})
+data = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sources": {}, "errors": {}}
+
+for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holidayinfo", sf.fetch_holidayinfo)):
+    try:
+        resorts = fetch()
+        if not resorts:
+            raise RuntimeError("no resorts parsed - the page layout may have changed")
+        sf.resolve_coords(resorts, cache)
+        data["sources"][name] = [asdict(r) for r in resorts.values()]
+        found[name] = list(resorts)
+        print(f"{name}: {len(resorts)} resorts, {sum(r.really_open for r in resorts.values())} open")
+    except Exception as e:                       # one source failing must not take the other down
+        data["errors"][name] = str(e)
+        print(f"! {name} failed: {e}")
+    time.sleep(1)
+
+sf.save_json(sf.CACHE_FILE, cache)
+
+# prices and websites: once a day, one page per second
+details = sf.load_json(DETAILS_FILE, {"updated": 0, "resorts": {}})
+if time.time() - details.get("updated", 0) > DETAILS_MAX_AGE and found:
+    print("refreshing prices and websites ...")
+    for source, slugs in found.items():
+        for slug in slugs:
+            d = sf.resort_details({source: slug})
+            if d.get("prices") or d.get("website"):
+                details["resorts"][f"{source}:{slug}"] = {"prices": d.get("prices"), "website": d.get("website")}
+            time.sleep(1)
+    details["updated"] = time.time()
+    sf.save_json(DETAILS_FILE, details)
+    print(f"  {sum(1 for v in details['resorts'].values() if v.get('prices'))} resorts with prices")
+(out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
+out_file.parent.mkdir(parents=True, exist_ok=True)
+out_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+if not data["sources"]:
+    sys.exit("both sources failed")

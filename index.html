@@ -1,0 +1,2114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5fb1ec">
+<script>
+  (function () {          /* pick light/dark before anything is drawn */
+    var pref = "auto";
+    try { pref = JSON.parse(localStorage.getItem("skifinder.theme")) || "auto"; } catch (e) {}
+    var dark = pref === "dark" || (pref === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<title>Ski Finder</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/800.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/700.css">
+<style>
+  /*
+    Corner system — winter is soft, but not everything is a snowball:
+      0      structural edges: header, side panel, map frame (the "terrain")
+      8px    things you press: buttons, inputs, selects, map controls
+      12px   things you hold: lift-ticket cards, stat tiles, forecast days
+      16px   floating sheets: detail card, glass control bar, popups
+      999px  small round things: status pills, bar ends, location dot
+  */
+  :root {
+    --ink: #12355b; --ink-2: #3d5a7a; --muted: #6f87a1; --line: #dce8f3;
+    --snow: #f5f9fd; --snow-2: #eaf3fb; --white: #fff;
+    --sky: #5fb1ec; --ice: #3a8fd6; --deep: #0f4c8a;
+    --sun: #ffc93c; --sun-2: #ffe8a3;
+    --open: #23935f; --open-bg: #dcf3e8; --maybe: #d08a00; --maybe-bg: #fff1cc;
+    --closed: #8e9db0; --closed-bg: #eaeff5;
+    /* surfaces: the page is a shade darker than the cards so every card has a clear edge */
+    --page: #e9f0f7; --card: #ffffff; --card-line: #d2e1ef; --inset: #f2f7fc; --inset-2: #e6f0f9; --faint: #c0cfdd;
+    --field: #ffffff; --field-line: #cfe0f0; --glass: rgba(255, 255, 255, .74); --glass-line: rgba(255, 255, 255, .9);
+    --sheet: rgba(255, 255, 255, .97); --bar: rgba(244, 248, 252, .94); --map-bg: #e8f1f8; --scrim: rgba(13, 32, 58, .45);
+    --hill1: #d6e8f6; --hill2: #e2edf7; --err: #b3261e;
+    --r-press: 8px; --r-hold: 12px; --r-float: 16px;
+    --shadow: 0 1px 2px rgba(18, 53, 91, .08), 0 6px 16px rgba(18, 53, 91, .10);
+    --font: "Nunito", "Segoe UI", system-ui, sans-serif;
+    --sign: "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  }
+  /* snowy night */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink: #e6eef7; --ink-2: #b3c5d8; --muted: #8299b2; --line: #22384f;
+    --snow: #0f1d31; --snow-2: #182b44; --deep: #8ecbf8; --ice: #5aaef0; --sky: #6cb8ee;
+    --open: #5fd39a; --open-bg: rgba(53, 200, 130, .16); --maybe: #ffc75a; --maybe-bg: rgba(255, 190, 60, .16);
+    --closed: #8ea2b7; --closed-bg: #24374e;
+    --page: #0a1525; --card: #13233a; --card-line: #263d58; --inset: #0f1d31; --inset-2: #182b44; --faint: #3b5168;
+    --field: #0f1d31; --field-line: #2b4462; --glass: rgba(11, 23, 41, .74); --glass-line: rgba(140, 180, 230, .22);
+    --sheet: rgba(19, 35, 58, .98); --bar: rgba(10, 21, 37, .92); --map-bg: #0e1b2c; --scrim: rgba(0, 0, 0, .6);
+    --hill1: #1d3350; --hill2: #142740; --err: #ff8a80;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 8px 22px rgba(0, 0, 0, .35);
+  }
+  :root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.82) contrast(.92) saturate(.55); }
+  :root[data-theme="dark"] .ticket.closed { opacity: .6; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 600 14px/1.4 var(--font); color: var(--ink); background: var(--page);
+         display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+
+  /* ---------------- hero: sky, sun, clouds, hills ---------------- */
+  #hero { position: relative; height: 178px; overflow: hidden; color: var(--ink); }
+  #hero canvas, #hero .hills { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hero .hills { top: auto; height: 74px; }
+  #fx { pointer-events: none; }
+  .skier { position: absolute; bottom: 30px; left: 71%; width: 46px; height: 34px; }
+  .hero-in { position: relative; z-index: 2; height: 100%; padding: calc(14px + env(safe-area-inset-top)) 18px 0; display: flex; flex-wrap: wrap;
+             align-content: flex-start; gap: 10px 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  .brand svg { flex: none; filter: drop-shadow(0 2px 4px rgba(15, 76, 138, .25)); }
+  .brand h1 { font: 800 24px/1 var(--font); margin: 0; letter-spacing: -.2px; color: #12355b; text-shadow: 0 1px 0 rgba(255,255,255,.6); }
+  .brand p { margin: 2px 0 0; font-size: 12.5px; color: #3d5a7a; text-shadow: 0 1px 0 rgba(255,255,255,.5); }
+  #hero.night .brand h1, #hero.night .brand p { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+
+  .glass { background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+           border: 1px solid var(--glass-line); border-radius: var(--r-float); box-shadow: 0 4px 16px rgba(15, 76, 138, .12); }
+  #wxchip { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; font-size: 13px; min-height: 40px; }
+  #wxchip .t { font: 700 22px/1 var(--sign); }
+  #wxchip .d { color: var(--ink-2); line-height: 1.2; }
+  #wxchip .d small { display: block; color: var(--muted); font-size: 11.5px; }
+  .wind { display: inline-block; vertical-align: -2px; }
+
+  .controls { display: flex; align-items: center; gap: 8px; padding: 7px 8px; flex-basis: 100%; max-width: 640px; }
+  .searchbox { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .searchbox input[type=text] { flex: 1; min-width: 0; width: auto; height: 40px; font-size: 14.5px; }
+  button.icon, button.icon.primary { width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center;
+                                     justify-content: center; flex: none; line-height: 0; gap: 0; }
+  button.icon svg { display: block; }
+  button.icon.primary { box-shadow: 0 2px 6px rgba(58, 143, 214, .35); }
+  #locBtn.busy svg { animation: spin 1.2s linear infinite; }
+  #gearBtn[aria-expanded="true"] { background: var(--ice); color: #fff; border-color: var(--ice); }
+
+  /* settings: dropdown panel on desktop, bottom sheet on phones */
+  #settings { position: fixed; z-index: 970; top: 128px; right: 18px; width: 360px; max-height: calc(100vh - 150px); overflow-y: auto;
+              background: var(--sheet); color: var(--ink); border: 1px solid var(--card-line); border-radius: var(--r-float);
+              box-shadow: 0 14px 44px rgba(10, 30, 60, .3); padding: 12px 16px 14px; }
+  #settings[hidden] { display: none; }
+  .shead { display: flex; align-items: center; margin-bottom: 4px; }
+  .shead h2 { margin: 0; font-size: 18px; font-weight: 800; }
+  .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .srow label, .srow .lbl { font-weight: 800; font-size: 13.5px; }
+  .srow.col { flex-direction: column; align-items: stretch; gap: 8px; }
+  .srow[hidden] { display: none; }
+  .srow small { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  .sfoot { color: var(--muted); font-size: 12px; padding-top: 10px; }
+  .swipeset { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
+  .swipeset label { font-size: 13px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+  .swipeset .arrow { display: inline-block; width: 18px; color: var(--ice); font-weight: 800; }
+  .swipeset select { width: 100%; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips .none { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 11px; border-radius: 999px;
+          background: var(--inset-2); border: 1px solid var(--card-line); font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .chip button { width: 22px; height: 22px; padding: 0; border-radius: 999px; border: 0; background: var(--card); color: var(--ink-2);
+                 display: inline-grid; place-items: center; font-size: 14px; line-height: 1; }
+  .chip.saved::before { content: "★"; color: var(--sun); }
+  .star { color: var(--sun); font-size: 15px; line-height: 1; flex: none; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .15)); }
+
+  /* search suggestions */
+  #suggest { position: fixed; z-index: 985; max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain;
+             background: var(--sheet); color: var(--ink); border: 1px solid var(--card-line); border-radius: var(--r-hold);
+             box-shadow: 0 14px 40px rgba(10, 30, 60, .28); padding: 6px; }
+  #suggest[hidden] { display: none; }
+  #suggest .sec { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); padding: 8px 10px 4px; }
+  #suggest .sg { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 46px; padding: 6px 10px; border: 0;
+                 border-radius: 9px; background: transparent; text-align: left; color: var(--ink); cursor: pointer; }
+  #suggest .sg.active, #suggest .sg:hover { background: var(--inset-2); }
+  #suggest .sg .ic { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; flex: none;
+                     background: var(--inset); color: var(--ice); border: 1px solid var(--card-line); }
+  #suggest .sg.resort .ic { color: #fff; background: var(--deep); border-color: var(--deep); }
+  #suggest .sg .tx { min-width: 0; }
+  #suggest .sg b { display: block; font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #suggest .sg b mark { background: none; color: var(--ice); }
+  #suggest .sg small { display: block; font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #suggest .msg { padding: 10px 12px; color: var(--muted); font-size: 12.5px; }
+  #suggest .credit { padding: 4px 10px 2px; font-size: 10px; color: var(--muted); text-align: right; }
+
+  /* undo bar */
+  #toast { position: fixed; z-index: 990; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+           display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; border-radius: 12px; max-width: calc(100vw - 32px);
+           background: #12223a; color: #fff; font-size: 13.5px; font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+           opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  #toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+  #toast button { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .14); color: #8ecbf8; font-weight: 800; }
+  @media (min-width: 861px) { #toast { bottom: 24px; } }
+  .seg { display: flex; background: var(--inset); border: 1px solid var(--card-line); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; height: 32px; border: 0; background: transparent; border-radius: 7px; font-size: 12.5px; color: var(--ink-2); padding: 0 6px; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+  .switch { position: relative; width: 46px; height: 28px; flex: none; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--closed-bg); border: 1px solid var(--card-line); transition: background .2s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: #fff;
+                        box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s; }
+  .switch input:checked + span { background: var(--ice); border-color: var(--ice); }
+  .switch input:checked + span::after { transform: translateX(18px); }
+
+  /* first launch: ask before using location */
+  .intro { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-hold); box-shadow: var(--shadow);
+           padding: 18px 18px 16px; text-align: center; }
+  .intro h3 { margin: 6px 0 6px; font-size: 18px; font-weight: 800; }
+  .intro p { margin: 0 auto 14px; max-width: 340px; color: var(--ink-2); font-size: 13.5px; }
+  .intro button.primary { height: 46px; padding: 0 18px; font-size: 15px; width: 100%; max-width: 320px; justify-content: center; }
+  .intro small { display: block; margin-top: 10px; color: var(--muted); font-size: 12px; }
+  button, select, input[type=text] { font: 700 13px var(--font); height: 34px; border-radius: var(--r-press);
+           border: 1px solid var(--field-line); background: var(--field); color: var(--ink); padding: 0 11px; }
+  select { padding-right: 6px; }
+  button { cursor: pointer; }
+  button.primary { background: linear-gradient(180deg, #4aa3ec, var(--ice)); border-color: var(--ice); color: #fff;
+                   display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(58, 143, 214, .35); }
+  button:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .6; cursor: default; }
+  input[type=text] { width: 190px; }
+  input[type=text]::placeholder { color: var(--muted); }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+
+  label.chk { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  label.chk input { accent-color: var(--ice); width: 16px; height: 16px; }
+
+  /* ---------------- layout ---------------- */
+  main { display: grid; grid-template-columns: minmax(350px, 440px) 1fr; min-height: 0; }
+  #side { display: flex; flex-direction: column; min-height: 0; background: var(--page); border-right: 1px solid var(--line); }
+  #sideScroll { overflow-y: auto; flex: 1; padding: 12px 12px 24px; }
+  #mapwrap { position: relative; min-height: 0; display: flex; flex-direction: column; }
+  #map { flex: 1; min-height: 300px; background: var(--map-bg); }
+
+  /* ---------------- tabs: Nearby / Saved / Hidden ---------------- */
+  .tabs { position: sticky; top: -12px; z-index: 5; display: flex; gap: 4px; margin: -12px -12px 12px; padding: 10px 12px 8px;
+          background: var(--page); border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; height: 38px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--ink-2);
+                 font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .tabs button.on { background: var(--card); color: var(--ink); border-color: var(--card-line); box-shadow: var(--shadow); }
+  .tabs .tstar { color: var(--sun); }
+  .tabs .cnt { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--inset-2); color: var(--ink-2);
+               font-size: 11.5px; display: inline-grid; place-items: center; }
+  .tabs .cnt:empty { display: none; }
+  .tabs button.on .cnt { background: var(--ice); color: #fff; }
+
+  /* ---------------- summary tiles ---------------- */
+  #summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .tile { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-hold); padding: 9px 11px; box-shadow: var(--shadow); min-width: 0; }
+  .tile .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 800; }
+  .tile .v { font: 700 24px/1.05 var(--sign); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .s { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint { color: var(--ink-2); padding: 4px 2px 10px; }
+  .warn { color: var(--maybe); font-size: 12px; margin-top: 4px; }
+
+  /* ---------------- forecast strip ---------------- */
+  .fcbox { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-hold); box-shadow: var(--shadow); padding: 10px 10px 8px; margin-bottom: 14px; }
+  .fchead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
+  .fchead b { font-size: 13px; }
+  .fchead span { font-size: 11.5px; color: var(--muted); }
+  .fc { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; overflow-x: auto; padding-top: 8px; }
+  .day { text-align: center; padding: 6px 2px 7px; border-radius: 10px; background: var(--inset); position: relative; }
+  .day.today { background: var(--inset-2); }
+  .day .dn { font-size: 11px; font-weight: 800; color: var(--ink-2); text-transform: uppercase; letter-spacing: .4px; }
+  .day svg { display: block; margin: 3px auto 1px; }
+  .day .tt { font: 700 15px/1.1 var(--sign); }
+  .day .tt span { color: var(--muted); font-weight: 600; }
+  .day .sn { font-size: 11px; color: var(--ice); font-weight: 800; min-height: 15px; white-space: nowrap; }
+  .day .sn.none { color: var(--faint); font-weight: 600; }
+  .day .flag { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); font-size: 9.5px; font-weight: 800;
+               padding: 1px 6px; border-radius: 999px; white-space: nowrap; text-transform: uppercase; letter-spacing: .3px; }
+  .flag .short { display: none; }
+  .flag.powder { background: var(--ice); color: #fff; }
+  .flag.bluebird { background: var(--sun); color: #6b4c00; }
+  .fcskel { height: 104px; border-radius: 10px; background: linear-gradient(90deg, var(--inset) 25%, var(--inset-2) 50%, var(--inset) 75%);
+            background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+  /* ---------------- lift-ticket cards ---------------- */
+  .listhead { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); font-weight: 800; margin: 2px 4px 8px; }
+  .ticket { position: relative; background: var(--card); border-radius: var(--r-hold); box-shadow: var(--shadow);
+            margin-bottom: 14px; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease;
+            border: 1px solid var(--card-line); }
+  .ticket:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(18,53,91,.07), 0 10px 24px rgba(18,53,91,.12); }
+  .ticket.sel { border-color: var(--sky); box-shadow: 0 0 0 1px var(--sky), 0 0 0 5px rgba(95, 177, 236, .22), var(--shadow); }
+  .ticket.closed { filter: saturate(.25); opacity: .72; }
+  /* punched notches on the perforation line */
+  .ticket .perf { position: relative; height: 0; border-top: 2px dashed var(--line); margin: 0 14px; }
+  .ticket .perf::before, .ticket .perf::after { content: ""; position: absolute; top: -10px; width: 18px; height: 18px;
+            border-radius: 999px; background: var(--page); box-shadow: inset 0 0 0 1px var(--card-line);
+            clip-path: inset(0 0 0 0); }
+  .ticket .perf::before { left: -24px; clip-path: inset(0 0 0 50%); }   /* only the half inside the card */
+  .ticket .perf::after { right: -24px; clip-path: inset(0 50% 0 0); }
+  .t-top { position: relative; z-index: 2; display: flex; gap: 10px; padding: 11px 14px 10px; align-items: flex-start;
+           background: var(--card); border-radius: var(--r-hold) var(--r-hold) 0 0; transform-origin: 0% 100%; }
+  .ticket { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .rip-hint { position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center; gap: 8px; --act: var(--ice);
+              padding: 0 16px; color: var(--ice); font-weight: 800; font-size: 13.5px; opacity: calc(var(--rip, 0) * 1.4);
+              background: repeating-linear-gradient(135deg, var(--inset) 0 10px, var(--inset-2) 10px 20px);
+              border-radius: var(--r-hold) var(--r-hold) 0 0; }
+  .rip-hint b { font-size: 18px; transform: translateX(calc(var(--rip, 0) * 8px)); transition: transform .1s; }
+  .rip-hint { color: var(--act); }
+  .ticket.ready .rip-hint { color: #fff; background: var(--act); }
+  .ticket[data-dir="left"] .rip-hint { flex-direction: row-reverse; justify-content: flex-start; }   /* row-reverse: start = right edge */
+  .ticket[data-dir="left"] .rip-hint b { transform: translateX(calc(var(--rip, 0) * -8px)); }
+  .ticket[data-dir="left"] .t-top { transform-origin: 100% 100%; }
+  .rip-hint[data-act="navigate"] { --act: #1f8a57; }
+  .rip-hint[data-act="save"] { --act: #c98a00; }
+  .rip-hint[data-act="unsave"] { --act: #8a6a1a; }
+  .rip-hint[data-act="hide"] { --act: #6b7a8d; }
+  .ticket.collapse { transition: max-height .3s ease, margin .3s ease, opacity .25s ease, transform .3s ease; overflow: hidden;
+                     max-height: 0 !important; margin-bottom: 0; opacity: 0; transform: scale(.96); }
+  .group-head { margin-top: 6px; }
+  .ticket.tearing { overflow: hidden; }
+  .ticket.tearing .t-top { box-shadow: 4px 6px 14px rgba(10, 30, 60, .25); }
+  /* torn paper edge under the stub while it's being ripped off */
+  .ticket.tearing .t-top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 7px; background: var(--card);
+    -webkit-mask: linear-gradient(-45deg, transparent 4px, #000 0) 0 0 / 10px 7px repeat-x, linear-gradient(45deg, transparent 4px, #000 0) 5px 0 / 10px 7px repeat-x;
+            mask: linear-gradient(-45deg, transparent 4px, #000 0) 0 0 / 10px 7px repeat-x, linear-gradient(45deg, transparent 4px, #000 0) 5px 0 / 10px 7px repeat-x; }
+  .ticket.tearing .perf { border-top-style: solid; border-top-color: transparent; }
+  .t-top .nm { flex: 1; min-width: 0; }
+  .t-top .nrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .t-top .name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  a.web { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 999px;
+          color: var(--ice); background: var(--inset-2); border: 1px solid var(--card-line); text-decoration: none; }
+  a.web:hover { color: #fff; background: var(--ice); border-color: var(--ice); }
+  .dhead .nrow { display: flex; align-items: center; gap: 8px; }
+  .dtools { margin-left: auto; display: flex; gap: 6px; flex: none; }
+  .dtool { width: 32px; height: 32px; padding: 0; border-radius: 999px; display: grid; place-items: center; color: var(--ink-2); }
+  .dtool#dSave[aria-pressed="true"] { color: #fff; background: #d99a00; border-color: #d99a00; }
+  .dtool#dHide[aria-pressed="true"] { color: #fff; background: #6b7a8d; border-color: #6b7a8d; }
+  .dhead a.web { width: 30px; height: 30px; }
+  .t-top .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 12px; color: var(--ink-2); }
+  .t-top .sub span { display: inline-flex; align-items: center; gap: 4px; }
+  .drv { text-align: right; flex: none; }
+  .drv .tm { font: 700 26px/1 var(--sign); color: var(--deep); }
+  .drv .km { font-size: 11.5px; color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+          text-transform: uppercase; letter-spacing: .5px; }
+  .pill.open { background: var(--open-bg); color: var(--open); }
+  .pill.maybe { background: var(--maybe-bg); color: var(--maybe); }
+  .pill.closed, .pill.unknown { background: var(--closed-bg); color: var(--closed); }
+  .t-bot { display: grid; grid-template-columns: 1.2fr 1.2fr .8fr; gap: 12px; padding: 10px 14px 11px; }
+  .stat .k { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 800; }
+  .stat .v { font: 700 18px/1.1 var(--sign); }
+  .stat .v span { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .segs { display: flex; gap: 2px; margin-top: 4px; height: 7px; }
+  .segs i { flex: 1; background: var(--closed-bg); border-radius: 999px; }
+  .segs i.on { background: var(--open); }
+  .bar { height: 7px; margin-top: 4px; background: var(--closed-bg); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #6fbdf2, var(--ice)); border-radius: 999px; }
+  .t-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 14px 11px; font-size: 12px; color: var(--muted); }
+  .t-foot a, .dlinks a { color: var(--ice); text-decoration: none; font-weight: 800; }
+  .t-foot a:hover, .dlinks a:hover { text-decoration: underline; }
+
+  .empty, .error { padding: 26px 12px; text-align: center; color: var(--ink-2); }
+  .error { color: var(--err); }
+  .loading { padding: 30px 12px; text-align: center; color: var(--ink-2); }
+  .loading svg { animation: spin 3s linear infinite; display: block; margin: 0 auto 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------------- detail card (floating sheet over the map) ---------------- */
+  #detail { position: absolute; z-index: 500; left: 16px; bottom: 16px; width: min(560px, calc(100% - 32px));
+            max-height: calc(100% - 32px); overflow-y: auto; background: var(--sheet); border: 1px solid var(--card-line);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            border-radius: var(--r-float); box-shadow: 0 10px 40px rgba(15, 76, 138, .22); padding: 14px 16px 14px; }
+  #detail[hidden] { display: none; }
+  .dhead { display: flex; align-items: flex-start; gap: 10px; }
+  .dhead h2 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.15; }
+  .dhead .meta { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--ink-2); }
+  .x { width: 32px; height: 32px; padding: 0; border-radius: 999px; font-size: 18px; line-height: 1;
+       display: grid; place-items: center; color: var(--ink-2); flex: none; }
+  .dtiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .dtiles .tile { box-shadow: none; border: 0; background: var(--inset); padding: 8px 10px; }
+  .dtiles .tile .v { font-size: 21px; }
+  .dinfo { margin-bottom: 10px; }
+  .prices { background: var(--inset); border: 1px solid var(--card-line); border-radius: var(--r-hold); padding: 10px 12px; }
+  .prices .ph { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .prices .ph b { font-size: 13.5px; }
+  .prices .ph span { font-size: 11.5px; color: var(--muted); font-weight: 600; text-align: right; }
+  .pgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .pc { background: var(--card); border-radius: 10px; padding: 7px 10px; border: 1px solid var(--card-line); }
+  .pc .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 800; }
+  .pc .v { font: 700 22px/1.1 var(--sign); color: var(--ink); }
+  .pc .s { font-size: 12px; color: var(--ink-2); }
+  .plinks { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12.5px; }
+  .plinks a { color: var(--ice); font-weight: 800; text-decoration: none; }
+  .prices.none .plinks { margin-top: 2px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+  .facts > span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: var(--inset); border: 1px solid var(--card-line); }
+  .facts .aval { font-weight: 800; }
+  .aval.l1 { color: #2e9b4f; } .aval.l2 { color: #b38a00; } .aval.l3 { color: #e07000; } .aval.l4, .aval.l5 { color: #d03030; }
+  .difs { gap: 8px !important; }
+  .dif { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; }
+  .dif i { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+  .dif.blue i { background: #2f7fe0; } .dif.red i { background: #e0453a; } .dif.black i { background: #1d2733; border: 1px solid #556; } .dif.other i { background: #9aa9ba; }
+  .now { display: flex; align-items: center; gap: 10px; background: linear-gradient(90deg, var(--inset-2), var(--inset));
+         border-radius: var(--r-hold); padding: 8px 12px; margin-bottom: 10px; font-size: 13px; color: var(--ink-2); }
+  .now .t { font: 700 26px/1 var(--sign); color: var(--ink); }
+  .dlinks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  #detail .fcbox { box-shadow: none; padding: 0; margin: 0; }
+
+  /* ---------------- map bits ---------------- */
+  .leaflet-container { font: 600 13px/1.4 var(--font); }
+  .leaflet-bar { border-radius: var(--r-press) !important; overflow: hidden; border: 0 !important; box-shadow: var(--shadow) !important; }
+  .leaflet-bar a { color: var(--ink) !important; }
+  .leaflet-control-layers { border-radius: var(--r-press) !important; border: 0 !important; box-shadow: var(--shadow) !important; }
+  .leaflet-popup-content-wrapper { border-radius: 14px; box-shadow: 0 6px 24px rgba(15, 76, 138, .2); }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--ink); }
+  .leaflet-bar a, .leaflet-control-layers { background: var(--card) !important; color: var(--ink) !important; border-color: var(--card-line) !important; }
+  .leaflet-control-attribution { background: var(--bar) !important; color: var(--muted); }
+  .leaflet-control-attribution a { color: var(--ice); }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+  .leaflet-popup-content { margin: 10px 14px; color: var(--ink); }
+  .peak { transition: transform .15s ease; transform-origin: 50% 100%; }
+  .peak.sel { transform: scale(1.35); z-index: 1000 !important; }
+  .peak svg { filter: drop-shadow(0 2px 2px rgba(15, 50, 90, .35)); overflow: visible; }
+  .homedot { width: 18px; height: 18px; border-radius: 999px; background: var(--ice); border: 3px solid #fff;
+             box-shadow: 0 0 0 0 rgba(58, 143, 214, .5); animation: pulse 2.2s ease-out infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(58,143,214,.5); } 100% { box-shadow: 0 0 0 16px rgba(58,143,214,0); } }
+
+
+  /* ---------------- map animations ---------------- */
+  .radius-ring { animation: march 2.4s linear infinite; }
+  @keyframes march { to { stroke-dashoffset: -32; } }
+  .rlabel { background: var(--card); color: var(--deep); font: 700 13px/1 var(--sign); letter-spacing: .3px; padding: 4px 9px;
+            border-radius: 999px; box-shadow: 0 2px 8px rgba(15, 76, 138, .25); border: 2px solid var(--deep);
+            white-space: nowrap; transform: translate(-50%, -50%); display: inline-block; }
+  .car { width: 46px; height: 30px; transform-origin: 50% 70%; transition: opacity .35s ease; }
+  .car.gone { opacity: 0; }
+  .car .body { animation: bump .22s ease-in-out infinite alternate; }
+  @keyframes bump { to { transform: translateY(-.8px); } }
+  .car .puff { animation: puff .55s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .car .puff.b { animation-delay: .18s; } .car .puff.c { animation-delay: .36s; }
+  @keyframes puff { from { opacity: .95; transform: translate(0, 0) scale(.6); } to { opacity: 0; transform: translate(-9px, -4px) scale(1.7); } }
+  .burst { position: relative; width: 0; height: 0; }
+  .burst i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 999px; background: #fff;
+             box-shadow: 0 0 0 1px rgba(15, 76, 138, .25); animation: burst .95s cubic-bezier(.2, .7, .3, 1) forwards; }
+  @keyframes burst { from { transform: translate(0, 0) scale(.4); opacity: 1; }
+                     to { transform: translate(var(--x), var(--y)) scale(1); opacity: 0; } }
+  .ticket { animation: drop .45s cubic-bezier(.2, .8, .3, 1) both; animation-delay: var(--d, 0s); }
+  @keyframes drop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+
+  /* phone-only controls (hidden on desktop) */
+  .mapbar { display: none; position: absolute; z-index: 800; top: 0; left: 0; right: 0;
+            padding: calc(10px + env(safe-area-inset-top)) 12px 10px; align-items: center; gap: 10px;
+            background: var(--bar);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 1px 0 var(--line); }
+  .mapbar .back { display: inline-flex; align-items: center; gap: 6px; }
+  .mapbar .ttl { font-weight: 800; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mapbar .ttl small { display: block; font-weight: 600; font-size: 12px; color: var(--muted); }
+  #mapFab { display: none; position: fixed; z-index: 850; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom));
+            height: 52px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; align-items: center; gap: 8px;
+            font: 800 15px var(--font); color: #fff; background: linear-gradient(180deg, #4aa3ec, var(--deep));
+            box-shadow: 0 6px 18px rgba(15, 76, 138, .35); transition: opacity .2s, transform .2s; }
+  #scrim { display: none; position: fixed; inset: 0; z-index: 955; background: var(--scrim);
+           backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  .dmini { display: none; position: relative; height: 200px; margin: -2px -16px 12px; overflow: hidden;
+           border-bottom: 1px solid var(--card-line); background: var(--map-bg); cursor: pointer; }
+  .dmini .mm { position: absolute; inset: 0; }
+  .dmini .expand { position: absolute; z-index: 500; right: 10px; top: 10px; height: 32px; padding: 0 11px;
+                   display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; font-size: 12.5px;
+                   background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .dmini .mlabel { position: absolute; z-index: 500; left: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px;
+                   font: 700 13px var(--sign); letter-spacing: .3px; color: var(--ink);
+                   background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .dmini .leaflet-control-attribution { font-size: 9px; }
+  .car.small svg { transform: scale(.8); transform-origin: 50% 80%; }
+  .dact { display: flex; gap: 8px; margin-top: 12px; }
+  .dact button { flex: 1; justify-content: center; height: 46px; font-size: 14.5px; display: inline-flex; align-items: center; gap: 8px; }
+  button.nav { background: linear-gradient(180deg, #34b37a, #1f8a57); border-color: #1f8a57; color: #fff;
+               box-shadow: 0 2px 8px rgba(31, 138, 87, .35); }
+  button.dmap { display: none; }
+  .t-foot button.navlink { height: auto; padding: 0; border: 0; background: none; color: var(--open); font: 800 12px var(--font); }
+  .pop-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .pop-actions button { height: 30px; padding: 0 10px; font-size: 12.5px; }
+
+  @keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    #mapwrap, #detail, #mapFab { transition: none !important; animation: none !important; }
+    .homedot, .loading svg, .fcskel, .radius-ring, .ticket, .car .body, .car .puff { animation: none; }
+    .ticket, .peak { transition: none; }
+  }
+
+  /* ---------------- phone ---------------- */
+  @media (max-width: 860px) {
+    body { overflow: auto; height: auto; display: block; }
+    #hero { height: auto; min-height: 172px; padding-bottom: 58px; }
+    .controls { max-width: none; }
+    #settings { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 86dvh;
+                border-radius: var(--r-float) var(--r-float) 0 0; border-width: 1px 0 0;
+                padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
+    #settings::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px; background: var(--card-line); margin: 0 auto 8px; }
+    html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
+    #detail, #settings { overscroll-behavior: contain; }
+    .hero-in { padding: calc(12px + env(safe-area-inset-top)) 12px 0; }
+    #side { padding-bottom: env(safe-area-inset-bottom); }
+    #wxchip { order: 3; }
+
+    main { display: block; }
+    #side { border-right: 0; }
+    #sideScroll { overflow: visible; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+    .tabs { top: 0; margin-top: -12px; }
+
+    /* map = its own full-screen view, slides in from the right */
+    #mapwrap { position: fixed; inset: 0; z-index: 900; background: var(--map-bg);
+               transform: translateX(104%); transition: transform .38s cubic-bezier(.2, .8, .25, 1);
+               box-shadow: -12px 0 30px rgba(15, 76, 138, .18); visibility: hidden; }
+    body.map-open #mapwrap { transform: none; visibility: visible; }
+    body.map-open { overflow: hidden; }
+    #map { position: absolute; inset: 0; height: auto; }
+    .mapbar { display: flex; }
+    .leaflet-top { top: calc(58px + env(safe-area-inset-top)); }
+    .leaflet-bottom.leaflet-right { bottom: env(safe-area-inset-bottom); }
+
+    /* round Map button, bottom right */
+    body.has-data #mapFab { display: inline-flex; }
+    body.map-open #mapFab { opacity: 0; pointer-events: none; transform: translateY(20px); }
+
+    /* resort details = sheet sliding up from the bottom, over list or map */
+    #detail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; z-index: 960;
+              max-height: 86dvh; margin: 0; border-radius: var(--r-float) var(--r-float) 0 0;
+              padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--card);
+              border: 0; border-top: 1px solid var(--card-line);
+              box-shadow: 0 -2px 0 rgba(95, 177, 236, .35), 0 -14px 44px rgba(10, 30, 60, .35); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
+    #detail::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px;
+                      background: var(--card-line); margin: 0 auto 10px; }
+    #detail.withmap { padding-top: 0; overflow-x: hidden; }
+    #detail.withmap::before { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); z-index: 600; margin: 0;
+                              background: rgba(255, 255, 255, .9); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+    #detail.withmap .dmini { display: block; margin-top: 0; border-radius: var(--r-float) var(--r-float) 0 0; }
+    #scrim { display: block; }
+    #scrim[hidden] { display: none; }
+    button.dmap { display: inline-flex; }
+    .skier { left: 76%; }
+    .flag .long { display: none; } .flag .short { display: inline; }
+    .day .sn { font-size: 10px; letter-spacing: -.2px; }
+  }
+</style>
+</head>
+<body>
+<header id="hero">
+  <canvas id="sky"></canvas>
+  <svg class="hills" viewBox="0 0 1440 74" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 40 C 140 8, 260 10, 380 30 S 620 52, 760 26 S 1020 0, 1160 24 S 1360 44, 1440 30 L1440 74 L0 74Z" fill="var(--hill1)"/>
+    <path d="M0 52 C 180 26, 300 30, 470 46 S 760 62, 930 40 S 1210 22, 1440 44 L1440 74 L0 74Z" fill="var(--hill2)"/>
+    <path d="M0 62 C 220 48, 420 50, 640 60 S 1080 70, 1440 56 L1440 74 L0 74Z" fill="var(--page)"/>
+  </svg>
+  <svg class="skier" viewBox="0 0 46 34" aria-hidden="true">
+    <!-- carving trail -->
+    <path d="M2 31 C 9 28, 13 32, 20 29" stroke="#bcd7ee" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <!-- skis -->
+    <path d="M17 29.5 L40 25" stroke="#e2463b" stroke-width="2.2" stroke-linecap="round"/>
+    <!-- skier -->
+    <circle cx="31" cy="7" r="3.2" fill="#e2463b"/>
+    <path d="M29.5 11 L26.5 19 L30 23.5 L28 27.5 M26.5 19 L33 21 L34 26" stroke="#12355b" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M29.5 11.5 L35.5 15.5 L39 13" stroke="#3a8fd6" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M39 13 L42 26" stroke="#8aa0b6" stroke-width="1.2" stroke-linecap="round"/>
+  </svg>
+  <canvas id="fx"></canvas>
+
+  <div class="hero-in">
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="29" cy="11" r="7" fill="#ffc93c"/>
+        <path d="M3 33 L15 15 Q16.5 13 18 15 L23 22 L26 18 Q27.5 16 29 18 L37 33 Q38 35 36 35 L4 35 Q2 35 3 33Z" fill="#0f4c8a"/>
+        <path d="M12.2 19.2 L15 15 Q16.5 13 18 15 L20.6 18.6 L18.4 17.6 L16.6 19.6 L14.6 18Z" fill="#fff"/>
+      </svg>
+      <div><h1>Ski Finder</h1><p>Open slopes near you, and the weather to go with them</p></div>
+    </div>
+    <div id="wxchip" class="glass" title="Weather at your start point"><span class="d">Weather loads with your location</span></div>
+    <div class="controls glass">
+      <form id="addrForm" class="searchbox" role="search">
+        <input id="addr" type="text" placeholder="Search a town or place…" autocomplete="off" enterkeyhint="search" aria-label="Start from"
+               role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
+        <button id="locBtn" type="button" class="icon" title="Use my location" aria-label="Use my location">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button>
+        <button type="submit" class="icon primary" title="Search" aria-label="Search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" style="display:block"><circle cx="11.2" cy="11.2" r="6.2"/><path d="M15.8 15.8L19.8 19.8"/></svg></button>
+      </form>
+      <button id="gearBtn" type="button" class="icon" title="Settings" aria-label="Settings" aria-expanded="false">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="side">
+    <div id="sideScroll">
+      <nav class="tabs" id="tabs" role="tablist">
+        <button data-tab="nearby" role="tab">Nearby</button>
+        <button data-tab="saved" role="tab"><span class="tstar">★</span> Saved <span class="cnt" id="cntSaved"></span></button>
+        <button data-tab="hidden" role="tab">Hidden <span class="cnt" id="cntHidden"></span></button>
+      </nav>
+      <div id="summary"></div>
+      <div id="homefc"></div>
+      <div id="list"><div class="hint">Allow location access, or type a place, to find open resorts near you.</div></div>
+    </div>
+  </section>
+  <section id="mapwrap">
+    <div class="mapbar">
+      <button class="back" id="mapBack" aria-label="Back to the list">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>List</button>
+      <div class="ttl" id="mapTitle">Map<small></small></div>
+    </div>
+    <div id="map"></div>
+    <aside id="detail" hidden></aside>
+  </section>
+</main>
+<div id="scrim" hidden></div>
+<div id="suggest" hidden role="listbox" aria-label="Suggestions"></div>
+<div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+<aside id="settings" hidden aria-label="Settings">
+  <div class="shead"><h2>Settings</h2><button class="x" id="setClose" aria-label="Close">×</button></div>
+  <div class="srow"><label for="radius">Search within</label>
+    <select id="radius">
+      <option value="100">100 km</option><option value="150">150 km</option>
+      <option value="250" selected>250 km</option><option value="400">400 km</option>
+      <option value="600">600 km</option>
+    </select></div>
+  <div class="srow"><label for="maxmin">Max drive</label>
+    <select id="maxmin">
+      <option value="0" selected>any</option><option value="45">45 min</option>
+      <option value="60">1 h</option><option value="90">1 h 30</option>
+      <option value="120">2 h</option><option value="180">3 h</option>
+    </select></div>
+  <div class="srow"><label for="closed">Show closed resorts</label>
+    <label class="switch"><input id="closed" type="checkbox"><span></span></label></div>
+  <div class="srow col"><span class="lbl">Theme</span>
+    <div class="seg" id="segTheme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="srow col"><span class="lbl">Map</span>
+    <div class="seg" id="segMap"><button data-v="terrain">Terrain</button><button data-v="standard">Standard</button></div></div>
+  <div class="srow col" id="navRow"><span class="lbl">Navigate with</span>
+    <div class="seg" id="segNav"><button data-v="auto">Auto</button><button data-v="google">Google Maps</button><button data-v="waze">Waze</button><button data-v="ask">Ask</button></div>
+    <small>Auto starts Google Maps if installed, otherwise Waze, otherwise any navigation app.</small></div>
+  <div class="srow col"><span class="lbl">Tear a ticket off by swiping</span>
+    <div class="swipeset">
+      <label for="swipeRight"><span class="arrow">→</span> Swipe right</label>
+      <select id="swipeRight"></select>
+      <label for="swipeLeft"><span class="arrow">←</span> Swipe left</label>
+      <select id="swipeLeft"></select>
+    </div></div>
+  <div class="srow col" id="savedRow"><span class="lbl">Saved for later</span><div class="chips" id="savedList"></div></div>
+  <div class="srow col" id="hiddenRow"><span class="lbl">Hidden resorts</span><div class="chips" id="hiddenList"></div></div>
+</aside>
+<button id="mapFab" aria-label="Show the map">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+  Map</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const state = { home: null, homeLabel: "", data: null, markers: {}, selected: null, req: 0, homeWx: null,
+                tab: "nearby", sets: { nearby: null, saved: null, hidden: null }, tabReq: 0 };
+const DEFAULT_HOME = [46.05, 14.5];                 // scene uses this until a location is known
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- where data comes from: the Python server on desktop, the built-in core in the app ----------
+const CAP = window.Capacitor;
+const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
+// three ways to run: the Android app, the Python server on this computer (localhost), or a plain website
+// such as GitHub Pages, where only sources that allow browser access are used
+const ON_SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === "http:";
+const WEB = !NATIVE && !ON_SERVER;
+const LOCAL = NATIVE || WEB || new URLSearchParams(location.search).has("local");
+if (WEB && window.SkiCore) SkiCore.setWebOnly(true);
+async function serverJson(path, params) {
+  const r = await fetch(`${path}?${new URLSearchParams(params)}`);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+const api = LOCAL ? {
+  resorts: p => SkiCore.resorts(p),
+  geocode: q => SkiCore.geocode(q),
+  route: (from, to) => SkiCore.route(from, to),
+  byKeys: p => SkiCore.byKeys(p),
+  details: refs => SkiCore.details(refs),
+} : {
+  resorts: p => serverJson("/api/resorts", { lat: p.lat, lon: p.lon, radius: p.radius, max_min: p.maxMin, closed: p.closed ? 1 : 0 }),
+  geocode: q => serverJson("/api/geocode", { q }),
+  route: (from, to) => serverJson("/api/route", { from: from.join(","), to: to.join(",") }),
+  byKeys: p => serverJson("/api/bykeys", { keys: p.keys.join(","), ...(p.lat != null ? { lat: p.lat, lon: p.lon } : {}) }),
+  details: refs => serverJson("/api/details", { refs: JSON.stringify(refs || {}) }),
+};
+
+// ---------- storage (per browser; never required) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("skifinder." + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("skifinder." + k, JSON.stringify(v)); } catch {} },
+};
+
+// ---------- helpers ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+function fmtMin(m) {
+  if (m == null) return "–";
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.round(m)} min`;
+}
+function frac(o, t) { return o == null ? "–" : `${o}<span>/${t ?? "?"}</span>`; }
+function fracTxt(o, t) { return o == null ? "–" : `${o}/${t ?? "?"}`; }
+function pct(o, t) { return o == null || !t ? 0 : clamp(100 * o / t, 0, 100); }
+function ago(iso) {
+  if (!iso) return null;
+  const t = Date.parse(iso); if (isNaN(t)) return null;
+  const h = (Date.now() - t) / 3.6e6;
+  return h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
+}
+const kind = r => r.really_open ? "open" : r.status === "open" ? "maybe" : r.status === "closed" ? "closed" : "unknown";
+const label = { open: "Open", maybe: "Open · 0 lifts", closed: "Closed", unknown: "No report" };
+
+// ---------- weather (Open-Meteo: free, no key, browser-friendly) ----------
+const WX_CACHE = new Map();
+async function weather(lat, lon) {
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const hit = WX_CACHE.get(key);
+  if (hit && Date.now() - hit.t < 20 * 60 * 1000) return hit.d;
+  const qs = new URLSearchParams({
+    latitude: lat, longitude: lon, timezone: "auto", forecast_days: 7, wind_speed_unit: "kmh",
+    current: "temperature_2m,apparent_temperature,weather_code,cloud_cover,snowfall,rain,showers,wind_speed_10m,wind_direction_10m,is_day",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,sunshine_duration",
+  });
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?${qs}`);
+  if (!r.ok) throw new Error(`weather ${r.status}`);
+  const d = await r.json();
+  WX_CACHE.set(key, { t: Date.now(), d });
+  return d;
+}
+
+// WMO weather codes → our categories
+function wxKind(code) {
+  if (code == null) return "cloud";
+  if (code === 0) return "clear";
+  if (code <= 2) return "partly";
+  if (code === 3) return "cloud";
+  if (code === 45 || code === 48) return "fog";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code >= 95) return "storm";
+  if (code >= 51) return "rain";
+  return "cloud";
+}
+const WX_TEXT = { clear: "Clear", partly: "Partly cloudy", cloud: "Cloudy", fog: "Fog", snow: "Snow", rain: "Rain", storm: "Thunderstorm" };
+function wxText(code) {
+  const map = { 0: "Clear sky", 1: "Mostly sunny", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Freezing fog",
+    51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+    61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Rain showers", 81: "Rain showers",
+    82: "Heavy showers", 85: "Snow showers", 86: "Heavy snow showers", 95: "Thunderstorm", 96: "Thunderstorm, hail", 99: "Thunderstorm, hail" };
+  return map[code] ?? WX_TEXT[wxKind(code)];
+}
+
+// small weather icons (inline SVG, no image files)
+function wxIcon(code, size = 30, night = false) {
+  const k = wxKind(code);
+  const sun = night
+    ? `<path d="M17 6a8 8 0 1 0 7 11 6.5 6.5 0 0 1-7-11z" fill="#ffe08a" stroke="#e8b730" stroke-width="1"/>`
+    : `<g stroke="#ffb400" stroke-width="1.8" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a => {
+        const r1 = 9.5, r2 = 12.5, c = Math.cos(a*Math.PI/180), s = Math.sin(a*Math.PI/180);
+        return `<line x1="${16+c*r1}" y1="${14+s*r1}" x2="${16+c*r2}" y2="${14+s*r2}"/>`; }).join("")}</g>
+       <circle cx="16" cy="14" r="6.5" fill="#ffc93c"/>`;
+  const cloud = (x, y, s, fill) => `<path transform="translate(${x} ${y}) scale(${s})" d="M6 18h17a5 5 0 0 0 .6-9.96A7 7 0 0 0 10.2 9.4 4.4 4.4 0 0 0 6 18z" fill="${fill}" stroke="#a9bfd4" stroke-width="1"/>`;
+  let g = "";
+  if (k === "clear") g = sun;
+  else if (k === "partly") g = `<g transform="translate(-3 -3)">${sun}</g>${cloud(4, 7, 1, "#fff")}`;
+  else if (k === "cloud") g = `${cloud(1, 1, .82, "#e6eef6")}${cloud(4, 6, 1, "#fff")}`;
+  else if (k === "fog") g = `${cloud(3, 0, .95, "#fff")}<g stroke="#a9bfd4" stroke-width="2" stroke-linecap="round"><line x1="6" y1="24" x2="26" y2="24"/><line x1="9" y1="28" x2="23" y2="28"/></g>`;
+  else if (k === "snow") g = `${cloud(3, -1, .95, "#fff")}<g fill="#3a8fd6">${[[10,25],[16,28],[22,25],[13,30.5],[19,30.5]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="1.6"/>`).join("")}</g>`;
+  else if (k === "rain") g = `${cloud(3, -1, .95, "#fff")}<g stroke="#3a8fd6" stroke-width="1.8" stroke-linecap="round"><line x1="11" y1="23" x2="9.5" y2="28"/><line x1="17" y1="23" x2="15.5" y2="28"/><line x1="23" y1="23" x2="21.5" y2="28"/></g>`;
+  else g = `${cloud(3, -1, .95, "#dfe7ef")}<path d="M17 21l-4 6h4l-2 5 6-7h-4l2-4z" fill="#ffb400"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${g}</svg>`;
+}
+
+function windArrow(fromDeg, size = 14) {
+  // arrow points where the wind blows TO (compass: up = north)
+  return `<svg class="wind" width="${size}" height="${size}" viewBox="0 0 24 24" style="transform:rotate(${(fromDeg + 180) % 360}deg)" aria-hidden="true">
+    <path d="M12 3l5 8h-3.5v10h-3V11H7z" fill="#3d5a7a"/></svg>`;
+}
+const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(((d % 360) + 360) % 360 / 45) % 8];
+
+function forecastHtml(d, title, note) {
+  if (!d?.daily) return "";
+  const days = d.daily.time.map((t, i) => {
+    const date = new Date(t + "T12:00:00");
+    const code = d.daily.weather_code[i];
+    const snow = d.daily.snowfall_sum[i] ?? 0;
+    const sunH = (d.daily.sunshine_duration?.[i] ?? 0) / 3600;
+    const flag = snow >= 5 ? `<span class="flag powder"><span class="long">powder</span><span class="short">❄</span></span>`
+               : (code <= 1 && sunH >= 5) ? `<span class="flag bluebird"><span class="long">bluebird</span><span class="short">☀</span></span>` : "";
+    return `<div class="day ${i === 0 ? "today" : ""}" title="${esc(wxText(code))}${d.daily.precipitation_probability_max?.[i] != null ? ` · ${d.daily.precipitation_probability_max[i]}% precip.` : ""} · wind up to ${Math.round(d.daily.wind_speed_10m_max[i])} km/h · ${sunH.toFixed(1)} h sun">
+      ${flag}
+      <div class="dn">${i === 0 ? "Today" : date.toLocaleDateString(undefined, { weekday: "short" })}</div>
+      ${wxIcon(code, 30)}
+      <div class="tt">${Math.round(d.daily.temperature_2m_max[i])}° <span>${Math.round(d.daily.temperature_2m_min[i])}°</span></div>
+      <div class="sn ${snow < 0.1 ? "none" : ""}">${snow >= 0.1 ? (snow < 1 ? snow.toFixed(1) : Math.round(snow)) + " cm" : "–"}</div>
+    </div>`;
+  }).join("");
+  return `<div class="fcbox"><div class="fchead"><b>${esc(title)}</b><span>${esc(note || "")}</span></div><div class="fc">${days}</div></div>`;
+}
+
+// ---------- sun position (SunCalc formulas, compact) ----------
+function sunPosition(date, lat, lon) {
+  const rad = Math.PI / 180, d = date.valueOf() / 86400000 - 0.5 + 2440588 - 2451545;
+  const M = rad * (357.5291 + 0.98560028 * d);
+  const C = rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+  const L = M + C + rad * 102.9372 + Math.PI, e = rad * 23.4397;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
+  const lw = rad * -lon, phi = rad * lat;
+  const H = rad * (280.16 + 360.9856235 * d) - lw - ra;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)); // 0 = south, + = west
+  return { alt: alt / rad, az: az / rad };
+}
+
+// =====================================================================================
+// Sky scene: sun where the real sun is, clouds as cloudy as it really is, drifting with
+// the real wind, snow/rain when it's really falling. Viewer faces south: east is left.
+// =====================================================================================
+const scene = {
+  sky: $("sky"), fx: $("fx"), w: 0, h: 0, dpr: 1,
+  cover: 25, windKmh: 6, windFrom: 270, precip: "none", intensity: 0, sun: { alt: 30, az: 0 },
+  clouds: [], flakes: [], stars: [], last: 0, running: false,
+
+  resize() {
+    const r = $("hero").getBoundingClientRect();
+    this.dpr = Math.min(devicePixelRatio || 1, 2);
+    this.w = r.width; this.h = r.height;
+    for (const c of [this.sky, this.fx]) { c.width = this.w * this.dpr; c.height = this.h * this.dpr; }
+    this.stars = Array.from({ length: Math.round(this.w / 12) }, () => ({ x: Math.random() * this.w, y: Math.random() * this.h * .6, r: Math.random() * 1.2 + .3, p: Math.random() * 6 }));
+    this.buildClouds(); this.buildPrecip(); this.frame(performance.now(), true);
+  },
+
+  setWeather(cur, lat, lon) {
+    if (cur) {
+      this.cover = cur.cloud_cover ?? 30;
+      this.windKmh = cur.wind_speed_10m ?? 5;
+      this.windFrom = cur.wind_direction_10m ?? 270;
+      const k = wxKind(cur.weather_code);
+      this.precip = k === "snow" ? "snow" : (k === "rain" || k === "storm") ? "rain" : "none";
+      this.intensity = this.precip === "snow" ? clamp((cur.snowfall ?? 0.2) / 1.5, .15, 1)
+                     : this.precip === "rain" ? clamp(((cur.rain ?? 0) + (cur.showers ?? 0)) / 4, .15, 1) : 0;
+      if (k === "fog") this.cover = Math.max(this.cover, 90);
+    }
+    this.lat = lat; this.lon = lon;
+    this.updateSun(); this.buildClouds(); this.buildPrecip(); this.frame(performance.now(), true);
+  },
+
+  updateSun() {
+    this.sun = sunPosition(new Date(), this.lat ?? DEFAULT_HOME[0], this.lon ?? DEFAULT_HOME[1]);
+    $("hero").classList.toggle("night", this.sun.alt < -4);
+  },
+
+  // screen drift (px/s): wind blowing toward east moves clouds left (we face south)
+  drift() {
+    const toward = (this.windFrom + 180) * Math.PI / 180;
+    const east = Math.sin(toward);
+    return -east * (4 + this.windKmh * 0.9) || 3;
+  },
+
+  buildClouds() {
+    const n = this.cover < 5 ? 0 : Math.round(1 + this.cover / 100 * 9);
+    const heavy = this.cover > 80 || this.precip !== "none";
+    this.clouds = Array.from({ length: n }, (_, i) => {
+      const s = lerp(.6, 1.3, Math.random()) * (heavy ? 1.25 : 1);
+      return { x: (i + Math.random()) / n * (this.w + 240) - 120, y: lerp(10, this.h * .45, Math.random()),
+               s, v: lerp(.6, 1.2, Math.random()),
+               puffs: Array.from({ length: 5 + Math.floor(Math.random() * 3) }, (_, j) => ({
+                 dx: (j - 3) * 16 * s + Math.random() * 8, dy: -Math.random() * 12 * s, r: (14 + Math.random() * 12) * s })) };
+    });
+  },
+
+  buildPrecip() {
+    const n = this.precip === "snow" ? Math.round(40 + this.intensity * 220) : this.precip === "rain" ? Math.round(30 + this.intensity * 160) : 0;
+    this.flakes = Array.from({ length: Math.round(n * this.w / 1400) || n }, () => ({
+      x: Math.random() * this.w, y: Math.random() * this.h, r: Math.random() * 2 + .8,
+      v: this.precip === "rain" ? 280 + Math.random() * 120 : 18 + Math.random() * 30, p: Math.random() * 6 }));
+  },
+
+  skyColors() {
+    const a = this.sun.alt;
+    // [top, bottom] by sun altitude: night → twilight → day
+    const night = ["#0d1d3a", "#2b4a7a"], dusk = ["#4a6fa5", "#f6c19a"], day = ["#5fb1ec", "#dff1ff"];
+    let top, bot;
+    if (a < -8) [top, bot] = night;
+    else if (a < 0) { const t = (a + 8) / 8; top = mix(night[0], dusk[0], t); bot = mix(night[1], dusk[1], t); }
+    else if (a < 10) { const t = a / 10; top = mix(dusk[0], day[0], t); bot = mix(dusk[1], day[1], t); }
+    else [top, bot] = day;
+    const grey = a < 0 ? ["#2a3646", "#4b5a6c"] : ["#9fb3c6", "#dfe7ee"];
+    const k = clamp((this.cover - 30) / 70, 0, 1) * .75 + (this.precip !== "none" ? .1 : 0);
+    return [mix(top, grey[0], k), mix(bot, grey[1], k)];
+  },
+
+  sunXY() {
+    // azimuth -120..120 (east..west) → x; altitude -6..60 → from just under the hills to near the top
+    const x = this.w * (0.5 + clamp(this.sun.az, -125, 125) / 125 * 0.45);
+    const y = lerp(this.h - 40, 24, clamp((this.sun.alt + 4) / 50, 0, 1));
+    return [x, y];
+  },
+
+  frame(now, force = false) {
+    const dt = Math.min(.05, (now - (this.last || now)) / 1000); this.last = now;
+    const g = this.sky.getContext("2d"), f = this.fx.getContext("2d"), W = this.w, H = this.h, dpr = this.dpr;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); f.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // sky
+    const [top, bot] = this.skyColors();
+    const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, top); grad.addColorStop(1, bot);
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+
+    const isNight = this.sun.alt < -4;
+    if (isNight && this.cover < 90) {
+      const vis = 1 - this.cover / 100;
+      for (const s of this.stars) {
+        g.globalAlpha = vis * (.45 + .45 * Math.sin(now / 900 + s.p));
+        g.fillStyle = "#fff"; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 7); g.fill();
+      }
+      g.globalAlpha = 1;
+      // moon high on the opposite side of where the sun went down
+      const mx = W * .22, my = H * .3;
+      g.fillStyle = "rgba(255,244,210,.95)"; g.beginPath(); g.arc(mx, my, 13, 0, 7); g.fill();
+      g.fillStyle = top; g.beginPath(); g.arc(mx + 6, my - 4, 11, 0, 7); g.fill();
+    }
+
+    // sun with glow (dimmed by cloud cover)
+    if (this.sun.alt > -5) {
+      const [sx, sy] = this.sunXY();
+      const dim = 1 - clamp(this.cover / 100, 0, 1) * .7;
+      const low = clamp(1 - this.sun.alt / 12, 0, 1);            // warmer near the horizon
+      const core = mix("#fff3c4", "#ffb36b", low), glow = mix("rgba(255,214,102,", "rgba(255,150,80,", 0);
+      const rg = g.createRadialGradient(sx, sy, 4, sx, sy, 90);
+      rg.addColorStop(0, `rgba(255,225,130,${.55 * dim})`); rg.addColorStop(1, "rgba(255,225,130,0)");
+      g.fillStyle = rg; g.beginPath(); g.arc(sx, sy, 90, 0, 7); g.fill();
+      g.globalAlpha = .35 + .65 * dim; g.fillStyle = core; g.beginPath(); g.arc(sx, sy, 17, 0, 7); g.fill(); g.globalAlpha = 1;
+      g.fillStyle = mix("#ffc93c", "#ff9a4a", low); g.globalAlpha = .55 * dim; g.beginPath(); g.arc(sx, sy, 22, 0, 7); g.fill(); g.globalAlpha = 1;
+    }
+
+    // clouds
+    const dx = this.drift();
+    const heavy = this.cover > 80 || this.precip !== "none";
+    const cFill = isNight ? (heavy ? "#56657a" : "#7d8ca1") : heavy ? "#eef2f6" : "#ffffff";
+    const cShade = isNight ? "#3e4b5e" : heavy ? "#b9c6d3" : "#dbe8f4";
+    for (const c of this.clouds) {
+      if (!reducedMotion) c.x += dx * c.v * dt;
+      if (c.x > W + 140) c.x = -140; if (c.x < -140) c.x = W + 140;
+      g.fillStyle = cShade;
+      for (const p of c.puffs) { g.beginPath(); g.arc(c.x + p.dx, c.y + p.dy + 4, p.r, 0, 7); g.fill(); }
+      g.fillStyle = cFill;
+      for (const p of c.puffs) { g.beginPath(); g.arc(c.x + p.dx, c.y + p.dy, p.r, 0, 7); g.fill(); }
+    }
+
+    // snow / rain in front of the hills
+    f.clearRect(0, 0, W, H);
+    if (this.precip === "snow") {
+      f.fillStyle = "rgba(255,255,255,.92)";
+      for (const s of this.flakes) {
+        if (!reducedMotion) { s.y += s.v * dt; s.x += (dx * .35 + Math.sin(now / 700 + s.p) * 10) * dt; }
+        if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; } if (s.x > W + 4) s.x = -4; if (s.x < -4) s.x = W + 4;
+        f.beginPath(); f.arc(s.x, s.y, s.r, 0, 7); f.fill();
+      }
+    } else if (this.precip === "rain") {
+      f.strokeStyle = "rgba(120,150,185,.55)"; f.lineWidth = 1.1; f.beginPath();
+      const slant = dx * .02;
+      for (const s of this.flakes) {
+        if (!reducedMotion) { s.y += s.v * dt; s.x += dx * .5 * dt; }
+        if (s.y > H) { s.y = -10; s.x = Math.random() * W; }
+        f.moveTo(s.x, s.y); f.lineTo(s.x + slant * 8, s.y + 9);
+      }
+      f.stroke();
+    }
+    if (!force && !reducedMotion && this.running) requestAnimationFrame(t => this.frame(t));
+  },
+
+  start() {
+    if (this.running || reducedMotion) return;
+    this.running = true; this.last = 0; requestAnimationFrame(t => this.frame(t));
+  },
+  stop() { this.running = false; },
+};
+function mix(a, b, t) {
+  if (a.startsWith("rgba")) return a;                       // not used for rgba strings
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = (p, s) => (p >> s) & 255;
+  const c = s => Math.round(lerp(ch(pa, s), ch(pb, s), clamp(t, 0, 1)));
+  return `rgb(${c(16)},${c(8)},${c(0)})`;
+}
+addEventListener("resize", () => scene.resize());
+document.addEventListener("visibilitychange", () => document.hidden ? scene.stop() : scene.start());
+setInterval(() => { scene.updateSun(); if (reducedMotion) scene.frame(performance.now(), true); }, 60 * 1000);
+scene.lat = DEFAULT_HOME[0]; scene.lon = DEFAULT_HOME[1];
+scene.resize(); scene.start();
+
+async function loadHomeWeather() {
+  const [lat, lon] = state.home;
+  $("homefc").innerHTML = `<div class="fcbox"><div class="fchead"><b>Weather at ${esc(state.homeLabel)}</b></div><div class="fcskel"></div></div>`;
+  try {
+    const d = await weather(lat, lon);
+    if (state.home[0] !== lat || state.home[1] !== lon) return;
+    state.homeWx = d;
+    const c = d.current;
+    scene.setWeather(c, lat, lon);
+    $("wxchip").innerHTML = `${wxIcon(c.weather_code, 30, !c.is_day)}
+      <span class="t">${Math.round(c.temperature_2m)}°</span>
+      <span class="d">${esc(wxText(c.weather_code))}
+        <small>${windArrow(c.wind_direction_10m, 12)} ${Math.round(c.wind_speed_10m)} km/h from ${compass(c.wind_direction_10m)} · feels ${Math.round(c.apparent_temperature)}°</small></span>`;
+    $("homefc").innerHTML = forecastHtml(d, `7 days at ${state.homeLabel}`, "Open-Meteo");
+  } catch (e) {
+    scene.setWeather(null, lat, lon);
+    $("wxchip").innerHTML = `<span class="d">Weather unavailable<small>${esc(e.message)}</small></span>`;
+    $("homefc").innerHTML = "";
+  }
+}
+
+// ---------- map ----------
+const phone = () => matchMedia("(max-width: 860px)").matches;
+const map = L.map("map", { zoomControl: false }).setView(DEFAULT_HOME, 7);
+L.control.zoom({ position: phone() ? "bottomright" : "topleft" }).addTo(map);
+const terrain = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+  maxZoom: 17, attribution: "Map data &copy; OpenStreetMap contributors, SRTM · style &copy; OpenTopoMap (CC-BY-SA) · resorts: LiftRadar, Snežni telefon · weather: Open-Meteo",
+});
+const standard = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: "&copy; OpenStreetMap contributors · resorts: LiftRadar, Snežni telefon · weather: Open-Meteo",
+});
+(store.get("basemap", "terrain") === "standard" ? standard : terrain).addTo(map);
+function setBasemap(v) {
+  store.set("basemap", v);
+  const on = v === "standard" ? standard : terrain, off = v === "standard" ? terrain : standard;
+  if (map.hasLayer(off)) map.removeLayer(off);
+  if (!map.hasLayer(on)) on.addTo(map);
+}
+
+
+let homeMarker = null, radiusLayer = null, routeLine = null, routeReq = 0;
+const layer = L.layerGroup().addTo(map);
+const PEAK = { open: "#23935f", maybe: "#e0a100", closed: "#9aa9ba", unknown: "#b7c2ce" };
+
+function peakIcon(k) {
+  const s = k === "open" ? 30 : 24;
+  return L.divIcon({
+    className: `peak ${k}`, iconSize: [s, s * .86], iconAnchor: [s / 2, s * .86], popupAnchor: [0, -s * .8],
+    html: `<svg width="${s}" height="${s * .86}" viewBox="0 0 30 26"><path d="M2 24 L13 4 Q15 1 17 4 L28 24 Q29 25.5 27 25.5 L3 25.5 Q1 25.5 2 24Z" fill="${PEAK[k]}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+           <path d="M10 9.5 L13 4 Q15 1 17 4 L20 9.5 L17.5 8.3 L15 10.5 L12.5 8.3Z" fill="#fff"/></svg>`,
+  });
+}
+
+// ---------- location ----------
+async function useMyLocation() {
+  const Geo = NATIVE && CAP.Plugins && CAP.Plugins.Geolocation;
+  $("addr").value = "";
+  if (Geo) {                                             // Android: real GPS permission prompt
+    $("locBtn").disabled = true; $("locBtn").classList.add("busy");
+    try {
+      const perm = await Geo.checkPermissions();
+      if (perm.location !== "granted" && perm.coarseLocation !== "granted") {
+        const req = await Geo.requestPermissions({ permissions: ["location", "coarseLocation"] });
+        if (req.location !== "granted" && req.coarseLocation !== "granted") throw Object.assign(new Error("denied"), { code: 1 });
+      }
+      const pos = await Geo.getCurrentPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+      setHome(pos.coords.latitude, pos.coords.longitude, "your location");
+    } catch (err) {
+      showError(err.code === 1 || /denied/i.test(err.message) ? "Location permission was denied. Allow it in Android settings, or type a place."
+                                                             : "Couldn't get your location. Is location turned on? You can also type a place.");
+    } finally { $("locBtn").disabled = false; $("locBtn").classList.remove("busy"); }
+    return;
+  }
+  if (!("geolocation" in navigator)) { showError("This browser has no location access. Type a place instead."); return; }
+  $("locBtn").disabled = true; $("locBtn").classList.add("busy");
+  navigator.geolocation.getCurrentPosition(
+    pos => { $("locBtn").disabled = false; $("locBtn").classList.remove("busy"); setHome(pos.coords.latitude, pos.coords.longitude, "your location"); },
+    err => {
+      $("locBtn").disabled = false; $("locBtn").classList.remove("busy");
+      showError(err.code === 1 ? "Location access was blocked. Allow it in the browser's address bar, or type a place."
+                               : "Couldn't get your location. Type a place instead.");
+    },
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 }
+  );
+}
+
+async function geocodeAddress(q) {
+  setLoading(`Finding “${q}”…`);
+  try {
+    const d = await api.geocode(q);
+    setHome(d.lat, d.lon, q);
+  } catch (e) { showError(`Couldn't find that place: ${e.message}`); }
+}
+
+function setHome(lat, lon, lbl) {
+  state.home = [lat, lon]; state.homeLabel = lbl;
+  store.set("home", { lat, lon, label: lbl });
+  if (lbl && lbl !== "your location") {
+    const rec = store.get("recent", []).filter(p => p.label.toLowerCase() !== lbl.toLowerCase());
+    rec.unshift({ label: lbl, lat, lon }); store.set("recent", rec.slice(0, 6));
+  }
+  if (homeMarker) homeMarker.remove();
+  homeMarker = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: '<div class="homedot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+                                      zIndexOffset: 2000, title: lbl }).addTo(map).bindPopup(`<b>Start:</b> ${esc(lbl)}`);
+  loadHomeWeather();
+  load();
+}
+
+// search area: white halo under a deep-blue marching ring, light ice fill, distance label on top
+function drawRadius(radiusKm) {
+  if (radiusLayer) radiusLayer.remove();
+  const m = radiusKm * 1000;
+  const halo = L.circle(state.home, { radius: m, color: "#ffffff", weight: 7, opacity: .9, fill: false, interactive: false });
+  const ring = L.circle(state.home, { radius: m, color: "#0f4c8a", weight: 3, dashArray: "10 6", className: "radius-ring",
+                                      fillColor: "#5fb1ec", fillOpacity: .1, interactive: false });
+  const top = [state.home[0] + radiusKm / 111.32, state.home[1]];
+  const label = L.marker(top, { interactive: false, zIndexOffset: 1800,
+    icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<span class="rlabel">${radiusKm} km</span>` }) });
+  radiusLayer = L.layerGroup([halo, ring, label]).addTo(map);
+  map.fitBounds(ring.getBounds(), { padding: [24, 24] });
+}
+
+// ---------- resort data ----------
+async function load() {
+  if (!state.home) return;
+  const id = ++state.req;
+  const radius = +$("radius").value;
+  store.set("filters", { radius, maxmin: $("maxmin").value, closed: $("closed").checked });
+  drawRadius(radius);
+  closeDetail();
+  if (state.tab === "nearby") setLoading("Checking lifts, slopes and driving times… the first search near Slovenia can take up to a minute while small resorts are put on the map.");
+  try {
+    const d = await api.resorts({ lat: state.home[0], lon: state.home[1], radius, maxMin: +$("maxmin").value, closed: $("closed").checked });
+    if (id !== state.req) return;
+    state.sets.nearby = d; state.sets.saved = state.sets.hidden = null;   // drive times changed with the start point
+    document.body.classList.add("has-data");
+    if (state.tab === "nearby") { state.data = d; render(); } else showTab(state.tab);
+  } catch (e) {
+    if (id === state.req && state.tab === "nearby") showError(`Search failed: ${e.message}.${LOCAL ? " Check your internet connection." : " Is server.py still running?"}`);
+  }
+}
+
+// ---------- routes: fly to the route, then a little ski car paints it ----------
+function clearRoute() { routeReq++; if (routeLine) { routeLine.remove(); routeLine = null; } }
+
+const CAR_SVG = `<svg width="46" height="30" viewBox="0 0 46 30" aria-hidden="true" style="overflow:visible">
+  <circle class="puff"   cx="3"  cy="24" r="2.4" fill="#fff" stroke="#cfe0f0" stroke-width=".6"/>
+  <circle class="puff b" cx="1"  cy="22" r="2"   fill="#fff" stroke="#cfe0f0" stroke-width=".6"/>
+  <circle class="puff c" cx="4"  cy="21" r="1.7" fill="#fff" stroke="#cfe0f0" stroke-width=".6"/>
+  <g class="body">
+    <path d="M14 7.5v3M30 7.5v3" stroke="#12355b" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M5 6.2H35q3 0 4.5-3" stroke="#e2463b" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M7 8.6H37q3 0 4.5-3" stroke="#ffc93c" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M5 22v-5.5q0-2 2-3l6.5-3.2q2-.9 4-.9h11q3 0 5 1.8l5 4.3q4 .2 6 2.6v3.9q0 2-2 2H7q-2 0-2-2z" fill="#3a8fd6" stroke="#0f4c8a" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M13.5 13.4l4.2-2.2q1-.5 2-.5h3.3v2.7zM25 10.7h3.6q2 0 3.4 1.3l2 1.4H25z" fill="#dff1ff"/>
+    <path d="M5.5 18.5h36" stroke="#0f4c8a" stroke-width=".8" opacity=".5"/>
+    <rect x="41" y="17.2" width="2.6" height="2" rx="1" fill="#ffe08a"/>
+  </g>
+  <circle cx="13" cy="24" r="4.2" fill="#12355b"/><circle cx="13" cy="24" r="1.6" fill="#cfe0f0"/>
+  <circle cx="34" cy="24" r="4.2" fill="#12355b"/><circle cx="34" cy="24" r="1.6" fill="#cfe0f0"/>
+</svg>`;
+
+function snowBurst(latlng, m0 = map) {
+  if (reducedMotion) return;
+  const flakes = Array.from({ length: 14 }, (_, j) => {
+    const a = j / 14 * Math.PI * 2 + Math.random() * .4, d = 22 + Math.random() * 22;
+    return `<i style="--x:${(Math.cos(a) * d).toFixed(1)}px;--y:${(Math.sin(a) * d - 10).toFixed(1)}px;animation-delay:${(Math.random() * .12).toFixed(2)}s;width:${(4 + Math.random() * 4).toFixed(1)}px;height:auto;aspect-ratio:1"></i>`;
+  }).join("");
+  const m = L.marker(latlng, { interactive: false, zIndexOffset: 3500,
+    icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="burst">${flakes}</div>` }) }).addTo(m0);
+  setTimeout(() => m.remove(), 1200);
+}
+
+function kmBetween(a, b) {
+  const R = 6371, rad = Math.PI / 180, dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// animate the route being driven: the line grows behind a ski-rack car.
+// Works on the main map or the sheet's mini map; returns the layer and a promise that resolves on arrival.
+function driveRoute(coords, cancelled, m = map, opts = {}) {
+  const w = opts.small ? .7 : 1;
+  const casing = L.polyline([coords[0]], { color: "#ffffff", weight: 9 * w, opacity: .95 });
+  const line = L.polyline([coords[0]], { color: "#0f4c8a", weight: 5 * w });
+  const ghost = L.polyline(coords, { color: "#0f4c8a", weight: 3 * w, opacity: .28, dashArray: "2 8" });
+  const group = L.layerGroup([ghost, casing, line]).addTo(m);
+  if (reducedMotion || coords.length < 2) { casing.setLatLngs(coords); line.setLatLngs(coords); ghost.remove(); return { group, done: Promise.resolve(true) }; }
+
+  const cum = [0];
+  for (let j = 1; j < coords.length; j++) cum.push(cum[j - 1] + kmBetween(coords[j - 1], coords[j]));
+  const total = cum[cum.length - 1] || 1;
+  const dur = clamp(1100 + total * 9, 1300, 2600);                       // quick, a bit longer for long trips
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+  const at = d => {                                                       // point at distance d along the route
+    let j = 1; while (j < cum.length - 1 && cum[j] < d) j++;
+    const seg = cum[j] - cum[j - 1] || 1, f = clamp((d - cum[j - 1]) / seg, 0, 1);
+    return { j, p: [lerp(coords[j - 1][0], coords[j][0], f), lerp(coords[j - 1][1], coords[j][1], f)] };
+  };
+  const car = L.marker(coords[0], { interactive: false, zIndexOffset: 4000,
+    icon: L.divIcon({ className: "", iconSize: [46, 30], iconAnchor: [23, 26], html: `<div class="car${opts.small ? " small" : ""}">${CAR_SVG}</div>` }) }).addTo(group);
+
+  const done = new Promise(resolve => {
+    const t0 = performance.now();
+    let face = 1;
+    const step = now => {
+      if (cancelled()) return resolve(false);                              // another resort was selected
+      const t = clamp((now - t0) / dur, 0, 1), d = ease(t) * total;
+      const { j, p } = at(d);
+      const part = coords.slice(0, j); part.push(p);
+      casing.setLatLngs(part); line.setLatLngs(part); car.setLatLng(p);
+      // face the way we're driving on screen, tilt with the road
+      const back = at(Math.max(0, d - total * .015)).p;
+      const a = m.latLngToLayerPoint(back), b = m.latLngToLayerPoint(p);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      if (Math.abs(dx) > .3) face = dx < 0 ? -1 : 1;
+      const tilt = clamp(Math.atan2(dy, Math.abs(dx) + .001) * 180 / Math.PI, -28, 28) * face;
+      const el = car.getElement()?.firstElementChild;
+      if (el) el.style.transform = `scaleX(${face}) rotate(${tilt * face}deg)`;
+      if (t < 1) return requestAnimationFrame(step);
+      ghost.remove();
+      const carEl = car.getElement()?.firstElementChild;
+      if (carEl) carEl.classList.add("gone");
+      setTimeout(() => car.remove(), 400);
+      snowBurst(coords[coords.length - 1], m);
+      resolve(true);
+    };
+    requestAnimationFrame(step);
+  });
+  return { group, done };
+}
+
+async function drawRoute(i) {
+  const r = state.data.resorts[i];
+  clearRoute();
+  if (!r || r.lat == null || !state.home) return;
+  const id = routeReq;
+  map.closePopup();
+  const wait = L.polyline([state.home, [r.lat, r.lon]], { color: "#3a8fd6", weight: 2, dashArray: "6 8", opacity: .8 }).addTo(map);
+  routeLine = wait;
+  let d = null;
+  try { d = await api.route(state.home, [r.lat, r.lon]); } catch { d = null; }
+  if (id !== routeReq) return;
+  fillDetailRoute(i, d);
+  const coords = d ? d.coords : [state.home, [r.lat, r.lon]];
+  await flyTo(L.latLngBounds(coords));
+  if (id !== routeReq) return;
+  wait.remove(); routeLine = null;
+  if (d) {
+    const run = driveRoute(d.coords, () => id !== routeReq);
+    routeLine = run.group;
+    if (await run.done === false) return;
+  }
+  else { routeLine = L.polyline(coords, { color: "#3a8fd6", weight: 2.5, dashArray: "6 8" }).addTo(map); snowBurst([r.lat, r.lon]); }
+  if (id !== routeReq) return;
+  const m = state.markers[i];
+  if (m) { m.setPopupContent(popupHtml(r, d ? `${fmtMin(d.minutes)} · ${d.km} km by road` : "Road route unavailable, dashed line is straight")); m.openPopup(); }
+}
+
+// fly so the whole route fits above the detail card; resolves when the map stops moving
+function flyTo(bounds) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    map.stop();
+    const wide = innerWidth > 860, det = $("detail");
+    const bottomPad = wide && !det.hidden ? Math.min(det.offsetHeight + 30, map.getSize().y * .62) : 30;
+    const topPad = phone() ? 200 : 120;               // room for the popup (and the phone's map bar)
+    map.flyToBounds(bounds, { paddingTopLeft: [40, topPad], paddingBottomRight: [40, bottomPad], maxZoom: 13, duration: reducedMotion ? 0 : 0.7 });
+    map.once("moveend", () => setTimeout(finish, 40));                  // registered after the fly starts
+    setTimeout(finish, 1400);                                            // view didn't change
+  });
+}
+
+function popupHtml(r, extra) {
+  return `<b>${esc(r.name)}</b><br>${label[kind(r)]} · ${fmtMin(r.drive_min)}` +
+         `<br>Lifts ${fracTxt(r.lifts_open, r.lifts_total)} · Slopes ${fracTxt(r.slopes_open, r.slopes_total)}` +
+         (extra ? `<br><span style="color:var(--deep);font-weight:800">${esc(extra)}</span>` : "") +
+         (r.lat != null ? `<div class="pop-actions"><button class="nav" data-nav="${state.data.resorts.indexOf(r)}">${NAV_ICON(14)}Navigate</button>` +
+           (phone() ? `<button class="pop-details">Details</button>` : "") + `</div>` : "");
+}
+
+// ---------- render list ----------
+function render() {
+  const { resorts: all, messages, generated } = state.data;
+  layer.clearLayers(); clearRoute(); state.markers = {}; state.selected = null;
+  const tab = state.tab;
+  const resorts = all.filter(r => tab === "saved" ? isSaved(r) : tab === "hidden" ? isHidden(r) : !isHidden(r));
+  const hiddenCount = tab === "nearby" ? all.length - resorts.length : 0;
+  updateTabCounts();
+  if (radiusLayer) { if (tab === "nearby") radiusLayer.addTo(map); else radiusLayer.remove(); }
+  const open = resorts.filter(r => r.really_open);
+  const nearest = open.find(r => r.drive_min != null);
+  updateMapTitle();
+  const snowiest = [...open].filter(r => r.snow_cm != null).sort((a, b) => b.snow_cm - a.snow_cm)[0];
+  $("summary").innerHTML = `
+    <div class="tile"><div class="k">Open now</div><div class="v">${open.length}</div><div class="s">${tab === "nearby" ? `within ${state.data.radius_km} km` : `of ${resorts.length} ${tab}`}</div></div>
+    <div class="tile"><div class="k">Nearest</div><div class="v">${nearest ? fmtMin(nearest.drive_min) : "–"}</div><div class="s" title="${esc(nearest?.name)}">${esc(nearest?.name ?? "none open")}</div></div>
+    <div class="tile"><div class="k">Most snow</div><div class="v">${snowiest ? snowiest.snow_cm + " cm" : "–"}</div><div class="s" title="${esc(snowiest?.name)}">${esc(snowiest?.name ?? "not reported")}</div></div>`;
+  const warns = messages.filter(m => m.startsWith("!")).map(m => `<div class="warn">${esc(m.slice(1).trim())}</div>`).join("");
+  const checked = new Date(generated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  const hiddenNote = hiddenCount ? ` · <a href="#" id="showHidden">${hiddenCount} hidden</a>` : "";
+  if (!resorts.length) {
+    const sw = d => ({ right: "right", left: "left" })[d];
+    const saveDir = ["right", "left"].find(d => swipeAction(d) === "save"), hideDir = ["right", "left"].find(d => swipeAction(d) === "hide");
+    const msg = tab === "saved" ? `Nothing saved yet.<br>${saveDir ? `Swipe a ticket ${sw(saveDir)} to save it.` : "Set a swipe to “Save for later” in Settings."}`
+              : tab === "hidden" ? `No hidden resorts.<br>${hideDir ? `Swipe a ticket ${sw(hideDir)} to hide one you're not interested in.` : ""}`
+              : `No ${$("closed").checked ? "" : "open "}resorts in range${hiddenCount ? ` (${hiddenCount} hidden)` : ""}.<br>Try a bigger radius or a longer drive.`;
+    $("list").innerHTML = `${warns}<div class="empty">${noSnowSvg()}<div>${msg}</div></div>`;
+    return;
+  }
+  // indexes always point into state.data.resorts, so selection, markers and the sheet stay in step
+  const idx = r => all.indexOf(r);
+  const head = tab === "saved" ? `★ Saved · open first, then closest · checked ${checked}`
+             : tab === "hidden" ? `Hidden · swipe or use Settings to bring one back · checked ${checked}`
+             : `Resorts · closest first · checked ${checked}${hiddenNote}`;
+  $("list").innerHTML = warns + `<div class="listhead">${head}</div>` + resorts.map(r => ticket(r, idx(r))).join("");
+  $("showHidden")?.addEventListener("click", e => { e.preventDefault(); openSettings(); $("hiddenRow").scrollIntoView({ block: "center" }); });
+  all.forEach((r, i) => {
+    if (r.lat == null || !resorts.includes(r)) return;
+    const k = kind(r);
+    const m = L.marker([r.lat, r.lon], { icon: peakIcon(k), zIndexOffset: k === "open" ? 500 : 0, title: r.name })
+      .addTo(layer).bindPopup(popupHtml(r), { autoPanPaddingTopLeft: [20, phone() ? 80 : 20], autoPanPaddingBottomRight: [20, 20] })
+      .on("click", () => select(i, false));
+    state.markers[i] = m;
+  });
+  document.querySelectorAll(".ticket").forEach(el => el.addEventListener("click", ev => {
+    if (ev.target.closest("a")) return;
+    select(+el.dataset.i, true);
+  }));
+  if (tab !== "nearby") {
+    const pts = resorts.filter(r => r.lat != null).map(r => [r.lat, r.lon]);
+    if (state.home) pts.push(state.home);
+    if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 10 });
+  } else if (radiusLayer) map.fitBounds(radiusLayer.getLayers()[1].getBounds(), { padding: [24, 24] });
+}
+
+// re-draw the list (e.g. a star was added) without losing the open sheet or the drawn route
+function rerenderKeepingSelection(i) {
+  const scroll = scrollY, side = $("sideScroll").scrollTop;
+  const el = document.querySelector(`.ticket[data-i="${i}"]`);
+  if (!el) return;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = ticket(state.data.resorts[i], i).trim();
+  const t = fresh.firstElementChild;
+  t.classList.toggle("sel", el.classList.contains("sel")); t.style.animation = "none";
+  t.addEventListener("click", ev => { if (!ev.target.closest("a")) select(i, true); });
+  el.replaceWith(t);
+  scrollTo(0, scroll); $("sideScroll").scrollTop = side;
+}
+
+// ---------- tabs ----------
+function updateTabCounts() {
+  const n = o => Object.keys(o).length || "";
+  $("cntSaved").textContent = n(savedMap()); $("cntHidden").textContent = n(hiddenMap());
+  document.querySelectorAll("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === state.tab); b.setAttribute("aria-selected", b.dataset.tab === state.tab); });
+}
+async function showTab(tab) {
+  state.tab = tab; store.set("tab", tab);
+  closeDetail(); clearRoute(); updateTabCounts();
+  if (tab === "nearby") {
+    if (state.sets.nearby) { state.data = state.sets.nearby; render(); } else if (state.home) load(); else showIntro();
+    return;
+  }
+  const stored = tab === "saved" ? savedMap() : hiddenMap();
+  const keys = Object.keys(stored);
+  const id = ++state.tabReq;
+  const empty = { generated: new Date().toISOString(), radius_km: +$("radius").value, messages: [], resorts: [] };
+  if (!keys.length) { state.data = empty; render(); return; }
+  if (state.sets[tab]) { state.data = state.sets[tab]; render(); return; }
+  setLoading(tab === "saved" ? "Checking your saved resorts…" : "Checking your hidden resorts…");
+  let d;
+  try { d = await api.byKeys({ keys, lat: state.home?.[0], lon: state.home?.[1] }); }
+  catch (e) { d = { ...empty, messages: [`! Couldn't check them: ${e.message}`] }; }
+  if (id !== state.tabReq || state.tab !== tab) return;
+  // resorts no source reports right now still show up, from what was stored when you saved/hid them
+  const found = new Set(d.resorts.map(r => r.slug));
+  for (const k of keys) if (!found.has(k)) {
+    const v = stored[k];
+    d.resorts.push({ slug: k, name: entryName(v), url: v?.url || "", status: "unknown", really_open: false, hours: null,
+                     lifts_open: null, lifts_total: null, slopes_open: null, slopes_total: null, night: null, snow_cm: null,
+                     lat: v?.lat ?? null, lon: v?.lon ?? null, source: "saved", checked_at: null,
+                     drive_min: null, drive_km: null, warnings: ["No current report from the data sources."] });
+  }
+  d.radius_km = +$("radius").value;
+  state.sets[tab] = d; state.data = d; document.body.classList.add("has-data"); render();
+}
+$("tabs").addEventListener("click", e => { const t = e.target.closest("button")?.dataset.tab; if (t && t !== state.tab) showTab(t); });
+
+function liftSegs(o, t) {
+  if (o == null || !t) return `<div class="bar"><i style="width:0"></i></div>`;
+  if (t > 24) return `<div class="bar"><i style="width:${pct(o, t)}%;background:var(--open)"></i></div>`;
+  return `<div class="segs">${Array.from({ length: t }, (_, j) => `<i class="${j < o ? "on" : ""}"></i>`).join("")}</div>`;
+}
+
+const ICON = {
+  clock: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  moon: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/></svg>`,
+  flake: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>`,
+};
+
+function ticket(r, i) {
+  const k = kind(r);
+  const route = r.lat != null ? `https://www.google.com/maps/dir/?api=1&origin=${state.home[0]},${state.home[1]}&destination=${r.lat},${r.lon}` : null;
+  const updated = ago(r.checked_at);
+  const sub = [
+    `<span class="pill ${k}">${label[k]}</span>`,
+    r.hours && `<span>${ICON.clock}${esc(r.hours)}</span>`,
+    r.night && r.night !== "closed" && `<span>${ICON.moon}night ${esc(r.night)}</span>`,
+  ].filter(Boolean).join("");
+  return `
+  <div class="ticket ${k === "closed" || k === "unknown" ? "closed" : ""}" data-i="${i}" style="--d:${Math.min(i, 12) * 0.045}s">
+    <div class="rip-hint"></div>
+    <div class="t-top">
+      <div class="nm"><div class="nrow">${isSaved(r) ? `<span class="star" title="Saved for later">★</span>` : ""}<div class="name" title="${esc(r.name)}">${esc(r.name)}</div>${webLink(r)}</div><div class="sub">${sub}</div></div>
+      <div class="drv"><div class="tm">${fmtMin(r.drive_min)}</div><div class="km">${r.drive_km != null ? r.drive_km + " km" : ""}</div></div>
+    </div>
+    <div class="perf"></div>
+    <div class="t-bot">
+      <div class="stat"><div class="k">Lifts</div><div class="v">${frac(r.lifts_open, r.lifts_total)}</div>${liftSegs(r.lifts_open, r.lifts_total)}</div>
+      <div class="stat"><div class="k">Slopes</div><div class="v">${frac(r.slopes_open, r.slopes_total)}</div><div class="bar"><i style="width:${pct(r.slopes_open, r.slopes_total)}%"></i></div></div>
+      <div class="stat"><div class="k">Snow</div><div class="v">${r.snow_cm != null ? r.snow_cm + "<span> cm</span>" : "–"}</div><div class="bar"><i style="width:${clamp((r.snow_cm ?? 0) / 1.5, 0, 100)}%;background:linear-gradient(90deg,#cfe6f8,#8cc5ef)"></i></div></div>
+    </div>
+    <div class="t-foot">
+      ${r.lat != null ? `<button class="navlink" data-nav="${i}">${NAV_ICON(13)}Navigate</button>` : ""}
+      <span>${esc(r.source.replace(/\+/g, " + "))}${updated ? " · " + updated : ""}</span>
+    </div>
+    ${r.warnings.map(w => `<div class="warn" style="padding:0 14px 10px">${esc(w)}</div>`).join("")}
+  </div>`;
+}
+
+// ---------- detail card ----------
+function openDetail(i) {
+  const r = state.data.resorts[i], k = kind(r), det = $("detail");
+  const route = r.lat != null ? `https://www.google.com/maps/dir/?api=1&origin=${state.home[0]},${state.home[1]}&destination=${r.lat},${r.lon}` : null;
+  const updated = ago(r.checked_at);
+  const withMap = phone() && !mapOpen() && r.lat != null;
+  det.innerHTML = `
+    ${withMap ? `<div class="dmini" id="dMini" title="Open the full map">
+      <div class="mm" id="miniMap"></div>
+      <button class="expand" id="miniExpand"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>Full map</button>
+      <span class="mlabel" id="miniLabel">${fmtMin(r.drive_min)}${r.drive_km != null ? ` · ${r.drive_km} km` : ""}</span>
+    </div>` : ""}
+    <div class="dhead">
+      <div><div class="nrow"><h2>${esc(r.name)}</h2>${webLink(r, 16)}</div>
+        <div class="meta"><span class="pill ${k}">${label[k]}</span>
+          ${r.hours ? `<span>${ICON.clock} ${esc(r.hours)}</span>` : ""}
+          ${r.night ? `<span>${ICON.moon} night ${r.night === "closed" ? "closed" : esc(r.night)}</span>` : ""}
+        </div></div>
+      <div class="dtools">
+        <button class="dtool" id="dSave" aria-pressed="${isSaved(r)}" title="${isSaved(r) ? "Remove from saved" : "Save for later"}" aria-label="Save for later">${STAR_ICON(17)}</button>
+        <button class="dtool" id="dHide" aria-pressed="${isHidden(r)}" title="${isHidden(r) ? "Show again" : "Hide this resort"}" aria-label="Hide this resort">${HIDE_ICON(17)}</button>
+        <button class="x" id="dClose" title="Close" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div class="dtiles">
+      <div class="tile"><div class="k">Drive</div><div class="v" id="dDrive">${fmtMin(r.drive_min)}</div><div class="s" id="dKm">${r.drive_km != null ? r.drive_km + " km" : "–"}</div></div>
+      <div class="tile"><div class="k">Lifts</div><div class="v">${fracTxt(r.lifts_open, r.lifts_total)}</div><div class="s">running</div></div>
+      <div class="tile"><div class="k">Slopes</div><div class="v">${fracTxt(r.slopes_open, r.slopes_total)}</div><div class="s">open</div></div>
+      <div class="tile"><div class="k">Snow</div><div class="v">${r.snow_cm != null ? r.snow_cm + " cm" : "–"}</div><div class="s">reported</div></div>
+    </div>
+    <div id="dInfo" class="dinfo"><div class="fcskel" style="height:62px"></div></div>
+    <div id="dNow" class="now"><span>Loading weather at the resort…</span></div>
+    <div id="dFc"><div class="fcskel"></div></div>
+    ${r.lat != null ? `<div class="dact">
+      <button class="nav" data-nav="${i}">${NAV_ICON(18)}${NATIVE ? "Navigate" : "Directions"}</button>
+      ${!mapOpen() ? `<button class="dmap" id="dMap">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+        Route on map</button>` : ""}
+    </div>` : ""}
+    <div class="dlinks">
+      <span>Status: ${esc(r.source.replace(/\+/g, " + "))}${updated ? " · " + updated : ""}</span>
+    </div>
+    ${r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join("")}`;
+  det.classList.toggle("withmap", withMap);
+  det.style.transform = ""; det.style.transition = ""; det.style.animation = "";
+  det.hidden = false; det.scrollTop = 0;
+  if (phone()) $("scrim").hidden = false;
+  $("dClose").addEventListener("click", () => { closeDetail(); if (!mapOpen()) select(null); });
+  $("dSave").addEventListener("click", () => {
+    const was = isSaved(r); setSaved(r, !was);
+    $("dSave").setAttribute("aria-pressed", !was); $("dSave").title = !was ? "Remove from saved" : "Save for later";
+    toast(was ? `${r.name} removed from saved` : `${r.name} saved for later`, () => { setSaved(r, was); render(); renderLists(); });
+    renderLists();
+    if (was && state.tab === "saved") { closeDetail(); render(); } else rerenderKeepingSelection(i);
+  });
+  $("dHide").addEventListener("click", () => {
+    const was = isHidden(r); setHidden(r, !was);
+    toast(was ? `${r.name} is back in the list` : `${r.name} hidden`, () => { setHidden(r, was); render(); renderLists(); });
+    renderLists(); closeDetail(); if (!mapOpen()) select(null);
+    render();
+  });
+  if (withMap) { $("dMini").addEventListener("click", () => { closeDetail(); openMap(i); }); showMiniMap(i); }
+  $("dMap")?.addEventListener("click", () => { closeDetail(); openMap(i); });
+  lockScroll();
+  loadDetails(i);
+  if (r.lat == null) { $("dNow").innerHTML = "<span>No coordinates for this resort, so no weather.</span>"; $("dFc").innerHTML = ""; return; }
+  const want = i;
+  weather(r.lat, r.lon).then(d => {
+    if (state.selected !== want) return;
+    const c = d.current;
+    $("dNow").innerHTML = `${wxIcon(c.weather_code, 36, !c.is_day)}<span class="t">${Math.round(c.temperature_2m)}°</span>
+      <span>${esc(wxText(c.weather_code))} · feels ${Math.round(c.apparent_temperature)}°<br>
+      ${windArrow(c.wind_direction_10m, 12)} ${Math.round(c.wind_speed_10m)} km/h from ${compass(c.wind_direction_10m)} · forecast for ${Math.round(d.elevation)} m</span>`;
+    $("dFc").innerHTML = forecastHtml(d, "7-day forecast at the resort", "powder = 5+ cm new snow · bluebird = clear & sunny");
+  }).catch(e => {
+    if (state.selected !== want) return;
+    $("dNow").innerHTML = `<span>Weather unavailable (${esc(e.message)}).</span>`; $("dFc").innerHTML = "";
+  });
+}
+// prices, official website, snow and avalanche info for the open resort (loaded on demand, one resort at a time)
+const DETAILS = new Map();
+async function loadDetails(i) {
+  const r = state.data.resorts[i], box = $("dInfo");
+  if (!box) return;
+  const refs = r.refs || {};
+  if (!Object.keys(refs).length) { box.innerHTML = ""; return; }
+  const key = JSON.stringify(refs);
+  let d = DETAILS.get(key);
+  if (!d) {
+    try { d = await api.details(refs); DETAILS.set(key, d); }
+    catch (e) { if (state.selected === i) box.innerHTML = `<div class="warn">Couldn't load prices and details (${esc(e.message)}).</div>`; return; }
+  }
+  if (state.selected !== i || !$("dInfo")) return;
+  if (d.website) {                                    // remember the official site; update globes on screen
+    const sites = store.get("sites", {}); if (sites[rkey(r)] !== d.website) { sites[rkey(r)] = d.website; store.set("sites", sites); }
+    document.querySelectorAll(`a.web[data-web="${CSS.escape(rkey(r))}"]`).forEach(a => { a.href = d.website; a.title = "Resort website"; });
+  }
+  const eur = v => v == null ? "–" : `${Number.isInteger(v) ? v : v.toFixed(2).replace(".", ",")} ${d.prices?.currency || "€"}`;
+  const P = d.prices, X = d.extra || {};
+  const priceHtml = P ? `
+    <div class="prices">
+      <div class="ph"><b>Ski pass</b><span>${P.season_label ? `season ${esc(P.season_label)} · ` : ""}from ${esc(P.source === "holidayinfo" ? "Holidayinfo.sk" : "Snežni telefon")}</span></div>
+      <div class="pgrid">
+        ${P.day ? `<div class="pc"><div class="k">Day</div><div class="v">${eur(P.day.adult)}</div><div class="s">${P.day.child != null ? `child ${eur(P.day.child)}` : "adult"}</div></div>` : ""}
+        ${P.season ? `<div class="pc"><div class="k">Season</div><div class="v">${eur(P.season.adult)}</div><div class="s">${P.season.child != null ? `child ${eur(P.season.child)}` : "adult"}</div></div>` : ""}
+      </div>
+      ${P.note ? `<div class="warn">${esc(P.note)}</div>` : ""}
+      <div class="plinks">${d.website ? `<a href="${esc(d.website)}" target="_blank" rel="noopener">Current prices on the resort's site ↗</a>` : ""}<a href="${esc(P.url)}" target="_blank" rel="noopener">Price list ↗</a></div>
+    </div>` : `
+    <div class="prices none">
+      <div class="ph"><b>Ski pass</b><span>no price list from our sources</span></div>
+      ${d.website ? `<div class="plinks"><a href="${esc(d.website)}" target="_blank" rel="noopener">See prices on the resort's site ↗</a></div>` : ""}
+    </div>`;
+  const ago = X.last_snowfall ? Math.round((Date.now() - Date.parse(X.last_snowfall)) / 864e5) : null;
+  const facts = [
+    X.hours_today && `<span>${ICON.clock} today ${esc(X.hours_today)}</span>`,
+    X.last_snowfall && `<span>${ICON.flake} last snowfall ${ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago + " days ago"}${X.fresh_cm ? ` · ${X.fresh_cm} cm new` : ""}</span>`,
+    X.condition && `<span>${esc(X.condition)}</span>`,
+    X.avalanche_level != null && `<span class="aval l${+X.avalanche_level}">Avalanche ${+X.avalanche_level}${X.avalanche ? " · " + esc(X.avalanche) : ""}</span>`,
+  ].filter(Boolean).join("");
+  const sbd = X.slopes_by_difficulty;
+  const diff = sbd && typeof sbd === "object" ? Object.entries(sbd).map(([k, v]) => {
+    const o = typeof v === "object" ? v : { total: v };
+    const cls = /easy|blue|beginner/i.test(k) ? "blue" : /inter|red|medium/i.test(k) ? "red" : /diff|black|expert|hard/i.test(k) ? "black" : "other";
+    return `<span class="dif ${cls}" title="${esc(k)}"><i></i>${o.open != null ? `${o.open}/` : ""}${o.total ?? "?"}</span>`;
+  }).join("") : "";
+  box.innerHTML = priceHtml + (facts || diff ? `<div class="facts">${facts}${diff ? `<span class="difs">${diff}</span>` : ""}</div>` : "");
+}
+
+function fillDetailRoute(i, d) {
+  if (state.selected !== i || !$("dDrive")) return;
+  if (d) { $("dDrive").textContent = fmtMin(d.minutes); $("dKm").textContent = phone() ? `${d.km} km` : `${d.km} km by road`; }
+}
+function closeDetail() {
+  const det = $("detail");
+  det.hidden = true; det.style.transform = ""; det.style.transition = "";
+  if ($("settings").hidden) $("scrim").hidden = true;
+  dropMiniMap(); lockScroll();
+}
+// phones: while a sheet is open the list behind it must not scroll
+function lockScroll() {
+  const open = phone() && (!$("detail").hidden || !$("settings").hidden);
+  document.documentElement.classList.toggle("locked", open);
+}
+
+// ---------- the sheet's mini map (phone): route preview with the ski car ----------
+let mini = null, miniReq = 0;
+function dropMiniMap() { miniReq++; if (mini) { mini.remove(); mini = null; } }
+async function showMiniMap(i) {
+  dropMiniMap();
+  const r = state.data.resorts[i], id = miniReq;
+  mini = L.map("miniMap", { zoomControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false,
+                            boxZoom: false, keyboard: false, tap: false, attributionControl: true, fadeAnimation: false });
+  mini.attributionControl.setPrefix(false);
+  const useStd = store.get("basemap", "terrain") === "standard";
+  L.tileLayer(useStd ? "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" : "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+              { maxZoom: 17, attribution: useStd ? "© OpenStreetMap" : "© OpenStreetMap, SRTM · OpenTopoMap" }).addTo(mini);
+  const dest = [r.lat, r.lon];
+  L.marker(state.home, { interactive: false, icon: L.divIcon({ className: "", html: '<div class="homedot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(mini);
+  L.marker(dest, { interactive: false, icon: peakIcon(kind(r)), zIndexOffset: 1000 }).addTo(mini);
+  mini.fitBounds(L.latLngBounds([state.home, dest]), { paddingTopLeft: [40, 46], paddingBottomRight: [40, 44] });
+  let d = null;
+  try { d = await api.route(state.home, dest); } catch { d = null; }
+  if (id !== miniReq || !mini) return;
+  if (d) {
+    $("miniLabel").textContent = `${fmtMin(d.minutes)} · ${d.km} km by road`;
+    fillDetailRoute(i, d);
+    mini.fitBounds(L.latLngBounds(d.coords), { paddingTopLeft: [40, 46], paddingBottomRight: [40, 44], animate: false });
+    setTimeout(() => { if (id === miniReq && mini) driveRoute(d.coords, () => id !== miniReq, mini, { small: true }); }, 250);
+  } else {
+    L.polyline([state.home, dest], { color: "#3a8fd6", weight: 2.5, dashArray: "6 8" }).addTo(mini);
+  }
+}
+
+// ---------- phone: list view <-> map view ----------
+const mapOpen = () => document.body.classList.contains("map-open");
+function placeDetail() {                    // on a phone the sheet must live outside the sliding map
+  const det = $("detail"), target = phone() ? document.body : $("mapwrap");
+  if (det.parentElement !== target) target.appendChild(det);
+}
+function updateMapTitle() {
+  const d = state.data, t = state.tab;
+  const list = d ? d.resorts.filter(r => t === "saved" ? isSaved(r) : t === "hidden" ? isHidden(r) : !isHidden(r)) : [];
+  const open = list.filter(r => r.really_open).length;
+  const what = t === "saved" ? `${open} of ${list.length} saved open` : t === "hidden" ? `${list.length} hidden` : `${open} open within ${d?.radius_km} km`;
+  $("mapTitle").innerHTML = `${t === "saved" ? "Saved" : t === "hidden" ? "Hidden" : "Map"}<small>${d ? what : "Find resorts first"}</small>`;
+}
+function openMap(routeTo) {
+  if (!phone()) { if (routeTo != null) selectOnMap(routeTo); return; }
+  closeDetail(); updateMapTitle();
+  document.body.classList.add("map-open");
+  setTimeout(() => {                          // after the slide-in: let Leaflet measure, then draw
+    map.invalidateSize();
+    if (routeTo != null) selectOnMap(routeTo, true);
+    else if (state.selected != null) selectOnMap(state.selected, true);   // keep showing the picked resort
+    else if (radiusLayer && state.tab === "nearby") map.fitBounds(radiusLayer.getLayers()[1].getBounds(), { padding: [24, 24] });
+  }, reducedMotion ? 0 : 400);
+}
+function closeMap() {
+  document.body.classList.remove("map-open");
+  map.closePopup();
+}
+
+function select(i, fromList) {
+  if (i === null) {
+    state.selected = null; clearRoute(); map.closePopup();
+    document.querySelectorAll(".ticket.sel").forEach(el => el.classList.remove("sel"));
+    Object.values(state.markers).forEach(m => m.getElement()?.classList.remove("sel"));
+    return;
+  }
+  if (state.selected === i) return;
+  state.selected = i;
+  document.querySelectorAll(".ticket.sel").forEach(el => el.classList.remove("sel"));
+  const el = document.querySelector(`.ticket[data-i="${i}"]`);
+  if (el) { el.classList.add("sel"); if (!fromList) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  Object.entries(state.markers).forEach(([j, m]) => {
+    m.getElement()?.classList.toggle("sel", +j === i);
+    m.setZIndexOffset(+j === i ? 1500 : (kind(state.data.resorts[j]) === "open" ? 500 : 0));
+  });
+  if (phone() && !mapOpen()) { openDetail(i); return; }   // list view: details first, map on request
+  if (!phone()) openDetail(i);
+  const mk = state.markers[i];
+  if (mk) snowBurst(mk.getLatLng());
+  drawRoute(i);
+}
+
+// select a resort inside the map view (phone) and drive the route there
+function selectOnMap(i, force) {
+  if (force) state.selected = null;           // re-run even if it was already selected in the list
+  select(i, false);
+}
+
+function spinnerSvg() { return `<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#3a8fd6" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2M4.5 10.5l.7-3.4-3.3-1M19.5 13.5l-.7 3.4 3.3 1M4.5 13.5l.7 3.4-3.3 1M19.5 10.5l-.7-3.4 3.3-1"/></svg>`; }
+function noSnowSvg() { return `<svg width="64" height="40" viewBox="0 0 64 40" style="display:block;margin:0 auto 10px"><path d="M2 38 L22 10 Q24 7 26 10 L36 24 L42 17 Q44 15 46 17 L62 38Z" fill="#dce8f3"/><circle cx="50" cy="8" r="5" fill="#ffc93c"/></svg>`; }
+function setLoading(msg) { $("list").innerHTML = `<div class="loading">${spinnerSvg()}${esc(msg)}</div>`; }
+function showError(msg) { $("list").innerHTML = `<div class="error">${esc(msg)}</div>`; }
+
+// globe icon = the resort's own page (opens in the browser; in the app via the phone's browser)
+const WEB_ICON = n => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9S9.4 5.5 12 3z"/></svg>`;
+// the globe opens the resort's own website once a source has told us it (remembered per resort),
+// otherwise the page of the source that reported it
+const siteOf = r => store.get("sites", {})[rkey(r)] || null;
+const webLink = (r, n = 14) => {
+  const own = siteOf(r), href = own || r.url;
+  return href ? `<a class="web" href="${esc(href)}" target="_blank" rel="noopener" data-web="${esc(rkey(r))}"
+      title="${own ? "Resort website" : "Resort page at " + esc(r.source.split("+")[0])}" aria-label="${esc(r.name)} website">${WEB_ICON(n)}</a>` : "";
+};
+
+// ---------- navigate: hand the destination to the phone's navigation app ----------
+const NAV_ICON = n => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 3L3 10.5l7.5 2.9L13.5 21z"/></svg>`;
+async function navigate(r) {
+  if (!r || r.lat == null) return;
+  if (NATIVE && CAP.Plugins.AppLauncher) {
+    const L8 = CAP.Plugins.AppLauncher, lat = r.lat, lon = r.lon;
+    const pref = store.get("navapp", "auto");
+    const has = async pkg => { try { return !!(await L8.canOpenUrl({ url: pkg })).value; } catch { return false; } };
+    const open = async url => { try { const res = await L8.openUrl({ url }); return !res || res.completed !== false; } catch { return false; } };
+    // these two start turn-by-turn navigation immediately
+    const google = `google.navigation:q=${lat},${lon}&mode=d`;
+    const waze = `waze://?ll=${lat},${lon}&navigate=yes`;
+    // any other navigation app (Mapy.cz, OsmAnd, HERE…) understands geo:
+    const geo = `geo:${lat},${lon}?q=${lat},${lon}(${encodeURIComponent(r.name)})`;
+    const from = state.home ? `${state.home[0]},${state.home[1]}` : "";
+    const web = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${from}%3B${lat},${lon}`;
+    let order;
+    if (pref === "google") order = [google, geo];
+    else if (pref === "waze") order = [waze, geo];
+    else if (pref === "ask") order = [geo];
+    else order = [...(await has("com.google.android.apps.maps") ? [google] : []), ...(await has("com.waze") ? [waze] : []), geo];
+    for (const url of order) if (await open(url)) return;
+    if (CAP.Plugins.Browser) CAP.Plugins.Browser.open({ url: web }); else location.href = web;   // no navigation app at all
+    return;
+  }
+  const from = state.home ? `&origin=${state.home[0]},${state.home[1]}` : "";
+  window.open(`https://www.google.com/maps/dir/?api=1${from}&destination=${r.lat},${r.lon}&travelmode=driving`, "_blank", "noopener");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-nav]");
+  if (!b || !state.data) return;
+  e.preventDefault(); e.stopPropagation();
+  navigate(state.data.resorts[+b.dataset.nav]);
+}, true);
+
+// ---------- light / dark ----------
+const THEME_ICON = {
+  auto: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>`,
+  dark: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/></svg>`,
+  light: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>`,
+};
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const pref = store.get("theme", "auto");
+  const dark = pref === "dark" || (pref === "auto" && darkMQ.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#0a1525" : "#5fb1ec";
+  syncSettings();
+}
+darkMQ.addEventListener?.("change", applyTheme);
+applyTheme();
+
+// ---------- settings panel ----------
+function syncSettings() {
+  renderLists();
+  const mark = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  mark("segTheme", store.get("theme", "auto"));
+  mark("segMap", store.get("basemap", "terrain"));
+  mark("segNav", store.get("navapp", "auto"));
+}
+function openSettings() {
+  closeDetail();
+  const st = $("settings"); st.style.transform = ""; st.style.transition = ""; st.style.animation = "";
+  st.hidden = false; st.scrollTop = 0; $("gearBtn").setAttribute("aria-expanded", "true");
+  if (phone()) $("scrim").hidden = false;
+  syncSettings(); lockScroll();
+}
+function closeSettings() {
+  $("settings").hidden = true; $("gearBtn").setAttribute("aria-expanded", "false");
+  if ($("detail").hidden) $("scrim").hidden = true;
+  lockScroll();
+}
+$("gearBtn").addEventListener("click", () => $("settings").hidden ? openSettings() : closeSettings());
+$("setClose").addEventListener("click", closeSettings);
+$("navRow").hidden = !NATIVE;                                   // choosing a nav app only matters in the app
+$("segTheme").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { store.set("theme", v); applyTheme(); } });
+$("segMap").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { setBasemap(v); syncSettings(); } });
+$("segNav").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { store.set("navapp", v); syncSettings(); } });
+document.addEventListener("click", e => {                       // desktop: click outside closes the panel
+  if (!phone() && !$("settings").hidden && !e.target.closest("#settings, #gearBtn")) closeSettings();
+});
+
+// ---------- first launch: explain, then ask for location ----------
+function showIntro() {
+  $("list").innerHTML = `<div class="intro">
+    <svg width="64" height="44" viewBox="0 0 64 44" aria-hidden="true"><circle cx="48" cy="10" r="7" fill="#ffc93c"/><path d="M4 40 L24 12 Q26 9 28 12 L38 26 L44 19 Q46 17 48 19 L62 40Z" fill="#0f4c8a"/><path d="M19.6 18.2L24 12q2-3 4 0l4.4 6.2-2.4-1-2 2.2-2.2-1.8-2.2 1.8z" fill="#fff"/></svg>
+    <h3>Find open slopes near you</h3>
+    <p>Ski Finder uses your location to find the closest open resorts and work out driving times. It stays on this device.</p>
+    <button class="primary" id="introLoc">${ICON_LOC}Use my location</button>
+    <small>Or type a town in the search box above.</small></div>`;
+  $("introLoc").addEventListener("click", useMyLocation);
+}
+const ICON_LOC = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/></svg>`;
+async function locationAllowed() {
+  try {
+    if (NATIVE && CAP.Plugins.Geolocation) { const p = await CAP.Plugins.Geolocation.checkPermissions(); return p.location === "granted" || p.coarseLocation === "granted"; }
+    if (navigator.permissions) return (await navigator.permissions.query({ name: "geolocation" })).state === "granted";
+  } catch {}
+  return false;
+}
+
+// ---------- swipe a bottom sheet (resort details, settings) down to close it (phones) ----------
+function sheetSwipe(sheet, close) {
+  let y0 = null, x0 = 0, dy = 0, dragging = false, t0 = 0, moved = false;
+  sheet.addEventListener("touchstart", e => {
+    if (!phone() || sheet.scrollTop > 0 || e.target.closest("select, input")) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; dragging = false; moved = false; t0 = performance.now();
+  }, { passive: true });
+  sheet.addEventListener("touchmove", e => {
+    if (y0 == null) return;
+    const ny = e.touches[0].clientY - y0, nx = e.touches[0].clientX - x0;
+    if (!dragging) {
+      if (Math.abs(ny) < 8 && Math.abs(nx) < 8) return;
+      if (ny > 0 && Math.abs(ny) > Math.abs(nx) && sheet.scrollTop <= 0) { dragging = true; sheet.style.transition = "none"; sheet.style.animation = "none"; }
+      else { y0 = null; return; }
+    }
+    e.preventDefault();
+    dy = Math.max(0, ny); moved = true;
+    sheet.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null || !dragging) { y0 = null; return; }
+    const v = dy / Math.max(1, performance.now() - t0);
+    sheet.style.transition = "transform .25s cubic-bezier(.2, .8, .25, 1)";
+    if (dy > 110 || v > .6) {
+      sheet.style.transform = "translateY(100%)";
+      setTimeout(() => { close(); sheet.style.transform = ""; sheet.style.transition = ""; sheet.style.animation = ""; }, 230);
+    } else {
+      sheet.style.transform = "translateY(0)";
+      // keep animation off until the sheet closes, otherwise its slide-up would replay
+      setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; }, 260);
+    }
+    y0 = null; dragging = false;
+    setTimeout(() => { moved = false; }, 450);
+  };
+  sheet.addEventListener("touchend", end); sheet.addEventListener("touchcancel", end);
+  sheet.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+}
+sheetSwipe($("detail"), () => { closeDetail(); if (!mapOpen()) select(null); });
+sheetSwipe($("settings"), () => closeSettings());
+
+// ---------- swipe actions: what tearing a ticket off does (set in Settings) ----------
+function rkey(r) { return r ? r.slug : ""; }
+function savedMap() { return store.get("saved", {}); }            // key -> resort name
+function hiddenMap() { return store.get("hidden", {}); }
+function isSaved(r) { return !!savedMap()[rkey(r)]; }
+function isHidden(r) { return !!hiddenMap()[rkey(r)]; }
+const STAR_ICON = n => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>`;
+const HIDE_ICON = n => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-3.2 4M6.6 6.6A16 16 0 0 0 3 12s3.5 7 9 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
+const ACTIONS = {
+  website: { label: "Open website", hint: () => "Resort website", icon: n => WEB_ICON(n) },
+  navigate: { label: "Navigate", hint: () => NATIVE ? "Navigate" : "Directions", icon: n => NAV_ICON(n) },
+  save: { label: "Save for later", hint: r => isSaved(r) ? "Remove from saved" : "Save for later", icon: n => STAR_ICON(n) },
+  hide: { label: "Hide resort", hint: r => isHidden(r) ? "Show again" : "Hide this resort", icon: n => HIDE_ICON(n) },
+  none: { label: "Nothing", hint: () => "", icon: () => "" },
+};
+const swipeAction = dir => store.get(dir === "right" ? "swipeRight" : "swipeLeft", dir === "right" ? "website" : "hide");
+
+let toastTimer = null, toastUndo = null;
+function toast(msg, undo) {
+  $("toastMsg").textContent = msg; toastUndo = undo || null;
+  $("toastUndo").hidden = !undo;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4500);
+}
+$("toastUndo").addEventListener("click", () => { $("toast").classList.remove("show"); const u = toastUndo; toastUndo = null; u && u(); });
+
+function entry(r) { return { name: r.name, lat: r.lat, lon: r.lon, url: r.url }; }
+function entryName(v) { return typeof v === "string" ? v : v?.name || ""; }
+function setSaved(r, on) {
+  const s = savedMap(); if (on) s[rkey(r)] = entry(r); else delete s[rkey(r)];
+  store.set("saved", s); state.sets.saved = null; updateTabCounts();
+}
+function setHidden(r, on) {
+  const h = hiddenMap(); if (on) h[rkey(r)] = entry(r); else delete h[rkey(r)];
+  store.set("hidden", h); state.sets.hidden = null; updateTabCounts();
+}
+// run the chosen action for a torn-off ticket; `t` is the ticket element (for hide's collapse)
+function doAction(act, r, t) {
+  if (!r) return;
+  if (act === "website") openResortSite(r);
+  else if (act === "navigate") navigate(r);
+  else if (act === "save") {
+    const was = isSaved(r); setSaved(r, !was);
+    toast(was ? `${r.name} removed from saved` : `${r.name} saved for later`, () => { setSaved(r, was); render(); renderLists(); });
+    if (was && state.tab === "saved" && t) { t.style.maxHeight = t.offsetHeight + "px"; requestAnimationFrame(() => t.classList.add("collapse")); }
+    setTimeout(render, was && state.tab === "saved" ? 420 : 950); renderLists();
+  } else if (act === "hide") {
+    const was = isHidden(r);
+    setHidden(r, !was);
+    if (state.selected != null && state.data.resorts[state.selected] === r) { closeDetail(); select(null); }
+    toast(was ? `${r.name} is back in the list` : `${r.name} hidden`, () => { setHidden(r, was); render(); renderLists(); });
+    if (t) { t.style.maxHeight = t.offsetHeight + "px"; requestAnimationFrame(() => t.classList.add("collapse")); }
+    setTimeout(render, t ? 420 : 0); renderLists();
+  }
+}
+
+// Settings: swipe pickers and the saved / hidden lists
+function renderLists() {
+  const chipList = (obj, cls, onRemove) => {
+    const keys = Object.keys(obj);
+    return keys.length ? keys.map(k => `<span class="chip ${cls}">${esc(entryName(obj[k]))}<button data-k="${esc(k)}" aria-label="Remove ${esc(entryName(obj[k]))}" title="${cls === "saved" ? "Remove from saved" : "Show again"}">×</button></span>`).join("")
+                       : `<span class="none">${cls === "saved" ? "Nothing saved yet." : "No hidden resorts."}</span>`;
+  };
+  $("savedList").innerHTML = chipList(savedMap(), "saved");
+  $("hiddenList").innerHTML = chipList(hiddenMap(), "hidden");
+}
+$("savedList").addEventListener("click", e => { const k = e.target.closest("button")?.dataset.k; if (!k) return; const s = savedMap(); delete s[k]; store.set("saved", s); state.sets.saved = null; updateTabCounts(); renderLists(); if (state.data) render(); });
+$("hiddenList").addEventListener("click", e => { const k = e.target.closest("button")?.dataset.k; if (!k) return; const h = hiddenMap(); delete h[k]; store.set("hidden", h); state.sets.hidden = null; updateTabCounts(); renderLists(); if (state.data) render(); });
+(function swipePickers() {
+  for (const [id, dir] of [["swipeRight", "right"], ["swipeLeft", "left"]]) {
+    const sel = $(id);
+    sel.innerHTML = Object.entries(ACTIONS).map(([k, a]) => `<option value="${k}">${a.label}</option>`).join("");
+    sel.value = swipeAction(dir);
+    sel.addEventListener("change", () => store.set(id, sel.value));
+  }
+})();
+
+// ---------- swipe a ticket: it tears along the perforation and runs the action set for that direction ----------
+function openResortSite(r) {
+  const url = siteOf(r) || r?.url;
+  if (!url) return;
+  if (NATIVE && CAP.Plugins.Browser) CAP.Plugins.Browser.open({ url });
+  else window.open(url, "_blank", "noopener");
+}
+(function ticketTear() {
+  let el = null, top = null, hint = null, x0 = 0, y0 = 0, dx = 0, mode = null, dir = null, act = "none", suppressClick = false, w = 1;
+  const start = (target, x, y) => {
+    const t = target.closest(".ticket");
+    if (!t || target.closest("a, button") || t.classList.contains("ripped")) return false;
+    el = t; top = t.querySelector(".t-top"); hint = t.querySelector(".rip-hint");
+    x0 = x; y0 = y; dx = 0; mode = null; dir = null; w = t.offsetWidth; suppressClick = false;
+    return true;
+  };
+  const move = (x, y, ev) => {
+    if (!el) return;
+    const nx = x - x0, ny = y - y0;
+    if (!mode) {
+      if (Math.abs(nx) < 10 && Math.abs(ny) < 10) return;
+      dir = nx > 0 ? "right" : "left";
+      act = swipeAction(dir);
+      mode = Math.abs(nx) > Math.abs(ny) * 1.2 && act !== "none" ? "tear" : "scroll";
+      if (mode === "tear") {
+        const r = state.data?.resorts[+el.dataset.i], A = ACTIONS[act];
+        hint.dataset.act = act === "save" && isSaved(r) ? "unsave" : act;
+        hint.innerHTML = `${A.icon(16)}<span>${esc(A.hint(r))}</span><b>${dir === "right" ? "→" : "←"}</b>`;
+        el.dataset.dir = dir; el.classList.add("tearing"); top.style.transition = "none";
+      }
+    }
+    if (mode !== "tear") return;
+    ev?.preventDefault?.();
+    dx = dir === "right" ? Math.max(0, nx) : Math.min(0, nx);
+    const k = Math.min(1, Math.abs(dx) / (w * .38));
+    top.style.transform = `translateX(${dx}px) rotate(${(dir === "right" ? -1 : 1) * k * 7}deg)`;
+    el.style.setProperty("--rip", k.toFixed(3));
+    el.classList.toggle("ready", k >= 1);
+  };
+  const reset = (t, tp) => {
+    t.classList.remove("tearing", "ripped", "ready"); t.style.removeProperty("--rip"); delete t.dataset.dir;
+  };
+  const end = () => {
+    if (!el) return;
+    const t = el, tp = top, r = state.data?.resorts[+t.dataset.i], d = dir === "left" ? -1 : 1, a = act;
+    if (mode === "tear") {
+      suppressClick = true; setTimeout(() => { suppressClick = false; }, 450);   // only the click right after the drag
+      tp.style.transition = "transform .35s cubic-bezier(.3, .7, .3, 1), opacity .35s";
+      if (Math.abs(dx) > w * .38) {
+        t.classList.add("ripped");
+        tp.style.transform = `translateX(${d * w * 1.15}px) translateY(-14px) rotate(${-d * 16}deg)`; tp.style.opacity = "0";
+        snowBurstAt(t, d);
+        const leaves = a === "hide" || (a === "save" && state.tab === "saved" && isSaved(r));   // ticket leaves this tab
+        doAction(a, r, leaves || a === "save" ? t : null);   // inside the gesture, so browsers allow a new tab
+        if (!leaves) setTimeout(() => {               // a fresh ticket slides back in
+          tp.style.transition = "none"; tp.style.transform = `translateX(${-d * 30}px)`; tp.style.opacity = "0";
+          requestAnimationFrame(() => { tp.style.transition = "transform .4s ease, opacity .4s"; tp.style.transform = ""; tp.style.opacity = ""; reset(t, tp); });
+        }, 900);
+      } else {
+        tp.style.transform = ""; t.classList.remove("ready");
+        setTimeout(() => reset(t, tp), 360);
+      }
+    }
+    el = null; top = null; mode = null;
+  };
+  const list = $("list");
+  list.addEventListener("touchstart", e => start(e.target, e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  list.addEventListener("touchmove", e => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  list.addEventListener("touchend", end); list.addEventListener("touchcancel", end);
+  list.addEventListener("mousedown", e => { if (e.button === 0 && start(e.target, e.clientX, e.clientY)) e.preventDefault(); });
+  addEventListener("mousemove", e => move(e.clientX, e.clientY, e));
+  addEventListener("mouseup", end);
+  list.addEventListener("click", e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
+})();
+function snowBurstAt(el, d = 1) {
+  if (reducedMotion) return;
+  const b = el.getBoundingClientRect(), host = document.createElement("div");
+  host.className = "burst"; host.style.cssText = `position:fixed;left:${d > 0 ? b.right - 30 : b.left + 30}px;top:${b.top + 40}px;z-index:999`;
+  host.innerHTML = Array.from({ length: 14 }, (_, j) => {
+    const a = j / 14 * Math.PI * 2, d = 24 + Math.random() * 26;
+    return `<i style="--x:${(Math.cos(a) * d).toFixed(1)}px;--y:${(Math.sin(a) * d - 10).toFixed(1)}px;animation-delay:${(Math.random() * .1).toFixed(2)}s"></i>`;
+  }).join("");
+  document.body.appendChild(host); setTimeout(() => host.remove(), 1100);
+}
+
+// ---------- wire up ----------
+$("locBtn").addEventListener("click", useMyLocation);
+// ---------- search suggestions: your recent places, matching resorts, and places from Photon (OpenStreetMap) ----------
+const SG = { items: [], active: -1, req: 0, timer: null, cache: new Map() };
+const PLACE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>`;
+const CLOCK_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+const PEAK_ICON = `<svg width="16" height="14" viewBox="0 0 30 26" fill="currentColor"><path d="M2 24L13 4q2-3 4 0l11 20q1 1.5-1 1.5H3q-2 0-1-1.5z"/></svg>`;
+const fold = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function hl(text, q) {                        // highlight the typed part, ignoring accents
+  const i = fold(text).indexOf(fold(q));
+  return i < 0 || !q ? esc(text) : esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+}
+async function photon(q) {
+  const near = state.home || DEFAULT_HOME;
+  const key = q.toLowerCase();
+  if (SG.cache.has(key)) return SG.cache.get(key);
+  const qs = new URLSearchParams({ q, limit: 7, lat: near[0], lon: near[1] });
+  const r = await fetch(`https://photon.komoot.io/api/?${qs}`);
+  if (!r.ok) throw new Error(`photon ${r.status}`);
+  const d = await r.json(), seen = new Set(), out = [];
+  for (const f of d.features || []) {
+    const p = f.properties || {}, [lon, lat] = f.geometry?.coordinates || [];
+    if (lat == null || !p.name) continue;
+    const sub = [p.city && p.city !== p.name ? p.city : null, p.county || p.state, p.country].filter(Boolean).join(", ");
+    const id = (p.name + "|" + sub).toLowerCase();
+    if (seen.has(id)) continue; seen.add(id);
+    out.push({ kind: "place", label: p.name, sub, lat, lon, peak: p.osm_value === "peak" || p.osm_key === "piste" || /ski|smuč/i.test(p.name) });
+  }
+  SG.cache.set(key, out);
+  return out;
+}
+function resortMatches(q) {
+  const fq = fold(q), seen = new Set(), out = [];
+  for (const [tab, d] of Object.entries(state.sets)) {
+    for (const [i, r] of (d?.resorts || []).entries()) {
+      if (!fold(r.name).includes(fq) || seen.has(r.slug)) continue;
+      seen.add(r.slug);
+      out.push({ kind: "resort", label: r.name, tab, i, sub: [label[kind(r)], r.drive_min != null ? fmtMin(r.drive_min) + " drive" : null, isSaved(r) ? "★ saved" : null].filter(Boolean).join(" · ") });
+    }
+  }
+  return out.slice(0, 4);
+}
+function placeSuggest() {
+  const b = $("addr").closest(".searchbox").getBoundingClientRect(), el = $("suggest");
+  el.style.left = b.left + "px"; el.style.top = (b.bottom + 6) + "px"; el.style.width = b.width + "px";
+}
+function drawSuggest(sections, note) {
+  const el = $("suggest");
+  SG.items = sections.flatMap(s => s.items); SG.active = -1;
+  if (!SG.items.length && !note) { hideSuggest(); return; }
+  let n = 0;
+  const q = $("addr").value.trim();
+  el.innerHTML = sections.filter(s => s.items.length).map(s => `<div class="sec">${s.title}</div>` + s.items.map(it => `
+    <button type="button" class="sg ${it.kind}" role="option" data-n="${n++}">
+      <span class="ic">${it.kind === "resort" ? PEAK_ICON : it.kind === "recent" ? CLOCK_ICON : PLACE_ICON}</span>
+      <span class="tx"><b>${hl(it.label, q)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</span>
+    </button>`).join("")).join("") + (note ? `<div class="msg">${note}</div>` : "") +
+    (sections.some(s => s.photon && s.items.length) ? `<div class="credit">Places © OpenStreetMap · Photon</div>` : "");
+  placeSuggest(); el.hidden = false; $("addr").setAttribute("aria-expanded", "true");
+}
+function hideSuggest() { $("suggest").hidden = true; $("addr").setAttribute("aria-expanded", "false"); SG.active = -1; }
+function setActive(k) {
+  const btns = [...document.querySelectorAll("#suggest .sg")];
+  if (!btns.length) return;
+  SG.active = (k + btns.length) % btns.length;
+  btns.forEach((b, j) => b.classList.toggle("active", j === SG.active));
+  btns[SG.active].scrollIntoView({ block: "nearest" });
+}
+function choose(it) {
+  hideSuggest();
+  if (!it) return;
+  if (it.kind === "resort") {
+    $("addr").blur();
+    const go = () => { const i = state.data?.resorts.findIndex(r => r.name === it.label); if (i >= 0) { select(i, true); document.querySelector(`.ticket[data-i="${i}"]`)?.scrollIntoView({ block: "center" }); } };
+    if (state.tab !== it.tab) { showTab(it.tab); setTimeout(go, 400); } else go();
+    $("addr").value = state.homeLabel === "your location" ? "" : state.homeLabel;
+    return;
+  }
+  $("addr").value = it.label; $("addr").blur();
+  if (state.tab !== "nearby") { state.tab = "nearby"; store.set("tab", "nearby"); updateTabCounts(); }
+  setHome(it.lat, it.lon, it.label);
+}
+function recentSection() {
+  const rec = store.get("recent", []);
+  return { title: "Recent", items: rec.map(p => ({ kind: "recent", label: p.label, lat: p.lat, lon: p.lon })) };
+}
+function onType() {
+  const q = $("addr").value.trim(), id = ++SG.req;
+  clearTimeout(SG.timer);
+  if (q.length < 2) { drawSuggest([recentSection()]); return; }
+  const local = { title: "Ski resorts", items: resortMatches(q) };
+  const recent = { title: "Recent", items: recentSection().items.filter(p => fold(p.label).includes(fold(q))).slice(0, 3) };
+  drawSuggest([local, recent], "Searching places…");
+  SG.timer = setTimeout(async () => {
+    let places = [], note = "";
+    try { places = await photon(q); } catch { note = "Place suggestions are unavailable right now. Press search to look it up anyway."; }
+    if (id !== SG.req) return;
+    const known = new Set(recent.items.map(p => p.label.toLowerCase()));
+    places = places.filter(p => !known.has(p.label.toLowerCase()));
+    if (!places.length && !local.items.length && !recent.items.length && !note) note = "No matching places. Press search to try anyway.";
+    drawSuggest([local, recent, { title: "Places", items: places, photon: true }], note);
+  }, 220);
+}
+$("addr").addEventListener("input", onType);
+$("addr").addEventListener("focus", () => { if (!$("addr").value.trim()) drawSuggest([recentSection()]); else onType(); });
+$("addr").addEventListener("blur", () => setTimeout(hideSuggest, 160));
+$("addr").addEventListener("keydown", e => {
+  if ($("suggest").hidden) return;
+  if (e.key === "ArrowDown") { e.preventDefault(); setActive(SG.active + 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); setActive(SG.active - 1); }
+  else if (e.key === "Escape") hideSuggest();
+});
+$("suggest").addEventListener("pointerdown", e => e.preventDefault());           // keep focus so the click lands
+$("suggest").addEventListener("click", e => { const b = e.target.closest(".sg"); if (b) choose(SG.items[+b.dataset.n]); });
+addEventListener("resize", () => { if (!$("suggest").hidden) placeSuggest(); });
+$("addrForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!$("suggest").hidden && SG.active >= 0) { choose(SG.items[SG.active]); return; }
+  const q = $("addr").value.trim();
+  hideSuggest(); $("addr").blur();
+  if (q) { if (state.tab !== "nearby") { state.tab = "nearby"; store.set("tab", "nearby"); updateTabCounts(); } geocodeAddress(q); }
+});
+["radius", "maxmin", "closed"].forEach(id => $(id).addEventListener("change", load));
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("settings").hidden) closeSettings();
+  else if (!$("detail").hidden) { closeDetail(); if (!mapOpen()) select(null); }
+  else if (mapOpen()) closeMap();
+});
+$("mapFab").addEventListener("click", () => openMap());
+$("mapBack").addEventListener("click", closeMap);
+$("scrim").addEventListener("click", () => {
+  if (!$("settings").hidden) { closeSettings(); return; }
+  closeDetail(); if (!mapOpen()) select(null);
+});
+$("scrim").addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("click", e => {
+  if (e.target.closest(".pop-details") && state.selected != null) openDetail(state.selected);
+});
+placeDetail();
+addEventListener("resize", () => { placeDetail(); if (!phone()) { closeMap(); $("scrim").hidden = true; } });
+
+if (NATIVE) {
+  // open resort pages and directions in the phone's browser / Maps, not inside the app
+  document.addEventListener("click", e => {
+    const a = e.target.closest('a[target="_blank"]');
+    if (!a) return;
+    e.preventDefault();
+    const url = a.href;
+    if (/google\.com\/maps/.test(url) && CAP.Plugins.AppLauncher) CAP.Plugins.AppLauncher.openUrl({ url });
+    else if (CAP.Plugins.Browser) CAP.Plugins.Browser.open({ url });
+    else window.open(url, "_system");
+  });
+  // Android back button: resort sheet -> map view -> leave the app
+  CAP.Plugins.App?.addListener("backButton", () => {
+    if (!$("settings").hidden) closeSettings();
+    else if (!$("detail").hidden) { closeDetail(); if (!mapOpen()) select(null); }
+    else if (mapOpen()) closeMap();
+    else CAP.Plugins.App.exitApp();
+  });
+}
+
+const f = store.get("filters", null);
+if (f) { $("radius").value = f.radius; $("maxmin").value = f.maxmin; $("closed").checked = f.closed; }
+const saved = store.get("home", null);
+syncSettings();
+state.tab = store.get("tab", "nearby"); updateTabCounts();
+(async () => {
+  const allowed = await locationAllowed();
+  if (saved && saved.label !== "your location") { $("addr").value = saved.label; setHome(saved.lat, saved.lon, saved.label); }
+  else if (allowed) useMyLocation();                       // permission already given: just use where you are now
+  else if (saved) setHome(saved.lat, saved.lon, saved.label);
+  else showIntro();                                       // first launch: explain before Android asks
+  if (state.tab !== "nearby") showTab(state.tab);           // Saved / Hidden don't need a location
+})();
+</script>
+</body>
+</html>
