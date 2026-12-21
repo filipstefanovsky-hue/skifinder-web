@@ -13,6 +13,7 @@ out_file = Path(sys.argv[1] if len(sys.argv) > 1 else "site/data/live.json")
 DETAILS_FILE = Path(__file__).with_name("details.json")
 DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this (so once a day)
 found: dict[str, list] = {}
+out_file.parent.mkdir(parents=True, exist_ok=True)
 cache = sf.load_json(sf.CACHE_FILE, {})
 data = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sources": {}, "errors": {}}
 
@@ -46,7 +47,6 @@ if time.time() - details.get("updated", 0) > DETAILS_MAX_AGE and found:
     sf.save_json(DETAILS_FILE, details)
     print(f"  {sum(1 for v in details['resorts'].values() if v.get('prices'))} resorts with prices")
 (out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
-out_file.parent.mkdir(parents=True, exist_ok=True)
 out_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 if not data["sources"]:
     sys.exit("both sources failed")
