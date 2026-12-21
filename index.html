@@ -1496,14 +1496,15 @@ async function loadDetails(i) {
     const sites = store.get("sites", {}); if (sites[rkey(r)] !== d.website) { sites[rkey(r)] = d.website; store.set("sites", sites); }
     document.querySelectorAll(`a.web[data-web="${CSS.escape(rkey(r))}"]`).forEach(a => { a.href = d.website; a.title = "Resort website"; });
   }
-  const eur = v => v == null ? "–" : `${Number.isInteger(v) ? v : v.toFixed(2).replace(".", ",")} ${d.prices?.currency || "€"}`;
+  const amt = v => Number.isInteger(v) ? String(v) : v.toFixed(2).replace(".", ",");
+  const eur = (v, to) => v == null ? "–" : `${amt(v)}${to ? "–" + amt(to) : ""} ${d.prices?.currency || "€"}`;
   const P = d.prices, X = d.extra || {};
   const priceHtml = P ? `
     <div class="prices">
       <div class="ph"><b>Ski pass</b><span>${P.season_label ? `season ${esc(P.season_label)} · ` : ""}from ${esc(P.source === "holidayinfo" ? "Holidayinfo.sk" : "Snežni telefon")}</span></div>
       <div class="pgrid">
-        ${P.day ? `<div class="pc"><div class="k">Day</div><div class="v">${eur(P.day.adult)}</div><div class="s">${P.day.child != null ? `child ${eur(P.day.child)}` : "adult"}</div></div>` : ""}
-        ${P.season ? `<div class="pc"><div class="k">Season</div><div class="v">${eur(P.season.adult)}</div><div class="s">${P.season.child != null ? `child ${eur(P.season.child)}` : "adult"}</div></div>` : ""}
+        ${P.day ? `<div class="pc"><div class="k">Day</div><div class="v">${eur(P.day.adult, P.day.adult_to)}</div><div class="s">${P.day.child != null ? `child ${eur(P.day.child, P.day.child_to)}` : "adult"}</div></div>` : ""}
+        ${P.season ? `<div class="pc"><div class="k">Season</div><div class="v">${eur(P.season.adult, P.season.adult_to)}</div><div class="s">${P.season.child != null ? `child ${eur(P.season.child, P.season.child_to)}` : "adult"}</div></div>` : ""}
       </div>
       ${P.note ? `<div class="warn">${esc(P.note)}</div>` : ""}
       <div class="plinks">${d.website ? `<a href="${esc(d.website)}" target="_blank" rel="noopener">Current prices on the resort's site ↗</a>` : ""}<a href="${esc(P.url)}" target="_blank" rel="noopener">Price list ↗</a></div>

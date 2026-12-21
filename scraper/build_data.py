@@ -12,7 +12,7 @@ import ski_finder as sf
 out_file = Path(sys.argv[1] if len(sys.argv) > 1 else "site/data/live.json")
 DETAILS_FILE = Path(__file__).with_name("details.json")
 DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this (so once a day)
-DETAILS_VERSION = 3                     # raise when the price parsing changes, to read everything again now
+DETAILS_VERSION = 5                     # raise when the price parsing changes, to read everything again now
 COORDS_VERSION = 3                      # raise to look up every resort's position again
 found: dict[str, list] = {}
 out_file.parent.mkdir(parents=True, exist_ok=True)
@@ -85,6 +85,11 @@ if todo:
         details["updated"], details["version"] = time.time(), DETAILS_VERSION
     sf.save_json(DETAILS_FILE, details)
     print(f"  {sum(1 for v in details['resorts'].values() if v.get('prices'))} resorts with prices")
+    # which pages gave no prices: open these to see how their price list is written
+    for src in found:
+        missing = [k.split(":", 1)[1] for k, v in details["resorts"].items() if k.startswith(src + ":") and not v.get("prices")]
+        if missing:
+            print(f"  no prices read from {src} ({len(missing)}): {', '.join(sorted(missing))}")
 (out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
 out_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 if not data["sources"]:

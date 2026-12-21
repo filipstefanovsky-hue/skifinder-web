@@ -478,6 +478,48 @@
   }
   // Holidayinfo: columns Adult | Junior/Senior | Child, so the child price is the row's last number;
   // a number followed by "hours"/"days" starts the next row, and a year ("SEASON 2023/2024") is no price
+  // Holidayinfo price tables in English or Slovak: rows "1 day" / "Denný" / "Celodenný" and "Seasonal" / "Sezónny";
+  // adult and child columns from the header ("Adult", "DOSPELÍ", "Child", "DETI do 140 cm"), else first and last
+  const HI_DAY_ROW = /^(1\s*-?\s*(day|deň|den|dňov|dnov|denn)|jednodňov|denn[ýáy]|celodenn[ýáy]|full[- ]day|whole[- ]day|all[- ]day|day\b|deň\b)/i;
+  const HI_SEASON_ROW = /^(season|sezón|sezon|celosezón)/i, HI_ADULT_COL = /adult|dospel/i, HI_CHILD_COL = /child|kid|deti|dieť|diet|junior/i;
+  // "34", "49,00 Eur" -> [34, null]; "67 - 79 Eur" -> [67, 79]; anything else -> null
+  function cellPrice(t) {
+    const m = String(t).match(/^\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:[-–]\s*(\d{1,4}(?:[.,]\d{1,2})?))?\s*(?:€|eur\.?)?\s*$/i);
+    if (!m) return null;
+    const ok = x => { const v = num(x); return v != null && v > 0 && v < 2000 ? v : null; };
+    const lo = ok(m[1]), hi = m[2] ? ok(m[2]) : null;
+    return lo ? [lo, hi && hi !== lo ? hi : null] : null;
+  }
+  // Holidayinfo price tables differ per resort: rows "1 day", "Denný", "1-dňový (…)", "Seasonal", "Sezónny";
+  // prices "34", "49,00 €" or ranges "67 - 79 Eur"; adult/child columns from the header, else first and last
+  function hiPricesTable(doc) {
+    let day = null, season = null, label = null;
+    for (const table of doc.querySelectorAll("table")) {
+      let cols = [];
+      for (const tr of table.querySelectorAll("tr")) {
+        const texts = [...tr.querySelectorAll("th,td")].map(c => clean(c.textContent).replace(/\u00a0/g, " "));
+        if (!texts.length) continue;
+        const values = texts.slice(1).map(cellPrice);
+        if (!values.some(Boolean)) {
+          if (texts.some(t => HI_ADULT_COL.test(t) || HI_CHILD_COL.test(t))) {
+            const m = texts.join(" ").match(/(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))\s*[-–]\s*(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))/);
+            if (m && !label) label = m[2] !== m[4] ? `${m[2]}/${m[4].slice(2)}` : m[2];
+            cols = texts;
+            if (cols.length && (!cols[0] || !(HI_ADULT_COL.test(cols[0]) || HI_CHILD_COL.test(cols[0])))) cols = cols.slice(1);
+          }
+          continue;
+        }
+        const got = values.filter(Boolean);
+        const a = cols.findIndex(c => HI_ADULT_COL.test(c)), ch = cols.findIndex(c => HI_CHILD_COL.test(c));
+        const adult = a >= 0 && values[a] ? values[a] : got[0];
+        const child = ch >= 0 && values[ch] ? values[ch] : (got.length > 1 ? got[got.length - 1] : null);
+        const entry = { adult: adult[0], adult_to: adult[1], child: child ? child[0] : null, child_to: child ? child[1] : null };
+        if (!day && HI_DAY_ROW.test(texts[0])) day = entry;
+        else if (!season && HI_SEASON_ROW.test(texts[0]) && adult[0] >= 50) season = entry;
+      }
+    }
+    return { day, season, label };
+  }
   function hiPrices(flat) {
     const price = x => { const v = num(x); return v != null && v > 0 && v < 2000 ? v : null; };
     const N = "\\d+(?:[.,]\\d+)?(?![\\d/])(?!\\s*(?:hours?|hod|days?|dn[ií]|h\\b))";
@@ -533,12 +575,14 @@
     if (refs.holidayinfo && pageSources()) {
       out.links.holidayinfo = `${HI_BASE}/${refs.holidayinfo}`;
       try {
-        const flat = clean(pageText(await getText(`${HI_BASE}/en/${refs.holidayinfo}`)));
+        const hiHtml = await getText(`${HI_BASE}/en/${refs.holidayinfo}`);
+        const flat = clean(pageText(hiHtml));
         if (!out.website) { const m = flat.match(/Web:\s*(\S+)/); if (m) { const w = m[1].replace(/[.,]$/, ""); out.website = /^http/.test(w) ? w : "https://" + w; } }
         const title = flat.match(/skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}\/\d{2,4})/);
-        const { day, season } = hiPrices(flat);
+        let { day, season, label: dates } = hiPricesTable(new DOMParser().parseFromString(hiHtml, "text/html"));
+        if (!day && !season) ({ day, season } = hiPrices(flat));
         if ((day || season) && !out.prices) {
-          const t = title?.[1], h = head?.[1];
+          const t = title?.[1], h = head?.[1] || dates;
           out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null,
             note: t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its table says ${h}; check the resort's site.` : null,
             day, season };

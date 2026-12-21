@@ -821,6 +821,59 @@ def _price(v) -> float | None:
     return x if x is not None and 0 < x < 2000 else None
 
 
+HI_DAY_ROW = re.compile(r"^(1\s*-?\s*(day|deň|den|dňov|dnov|denn)|jednodňov|denn[ýáy]|celodenn[ýáy]|full[- ]day|whole[- ]day|all[- ]day|day\b|deň\b)", re.I)
+HI_SEASON_ROW = re.compile(r"^(season|sezón|sezon|celosezón)", re.I)
+HI_ADULT_COL = re.compile(r"adult|dospel", re.I)
+HI_CHILD_COL = re.compile(r"child|kid|deti|dieť|diet|junior", re.I)
+NUM = r"\d{1,4}(?:[.,]\d{1,2})?"
+
+
+def cell_price(text: str):
+    """"34", "34 €", "49,00 Eur" -> (34, None); "67 - 79 Eur" -> (67, 79); anything else -> None."""
+    m = re.fullmatch(r"\s*(" + NUM + r")\s*(?:[-–]\s*(" + NUM + r"))?\s*(?:€|eur|eur\.)?\s*", text, re.I)
+    if not m:
+        return None
+    lo, hi = _price(m.group(1)), _price(m.group(2)) if m.group(2) else None
+    return (lo, hi if hi and hi != lo else None) if lo else None
+
+
+def hi_prices_table(soup):
+    """Day and season pass from Holidayinfo's price tables, which differ per resort, in English or
+    Slovak: rows like "1 day", "Denný", "1-dňový (…)", "Seasonal", "Sezónny"; prices "34", "49,00 €"
+    or ranges "67 - 79 Eur"; adult and child columns from the header ("Adult", "Dospelí", "Child",
+    "Deti do 140 cm"), else first and last. Returns (day, season, season dates from the header)."""
+    day = season = label = None
+    for table in soup.find_all("table"):
+        cols = []
+        for tr in table.find_all("tr"):
+            cells = tr.find_all(["th", "td"])
+            texts = [clean(c.get_text(" ")).replace("\xa0", " ") for c in cells]
+            if not texts:
+                continue
+            values = [cell_price(t) for t in texts[1:]]
+            if not any(values):
+                if any(HI_ADULT_COL.search(t) or HI_CHILD_COL.search(t) for t in texts):
+                    m = re.search(r"(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))\s*[-–]\s*(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))", " ".join(texts))
+                    if m and not label:
+                        label = f"{m.group(2)}/{m.group(4)[2:]}" if m.group(2) != m.group(4) else m.group(2)
+                    cols = texts
+                    if cols and (not cols[0] or not (HI_ADULT_COL.search(cols[0]) or HI_CHILD_COL.search(cols[0]))):
+                        cols = cols[1:]
+                continue
+            got = [v for v in values if v]
+            a = next((i for i, c in enumerate(cols) if HI_ADULT_COL.search(c)), None)
+            ch = next((i for i, c in enumerate(cols) if HI_CHILD_COL.search(c)), None)
+            adult = values[a] if a is not None and a < len(values) and values[a] else got[0]
+            child = values[ch] if ch is not None and ch < len(values) and values[ch] else (got[-1] if len(got) > 1 else None)
+            entry = {"adult": adult[0], "adult_to": adult[1],
+                     "child": child[0] if child else None, "child_to": child[1] if child else None}
+            if day is None and HI_DAY_ROW.search(texts[0]):
+                day = entry
+            elif season is None and HI_SEASON_ROW.search(texts[0]) and adult[0] >= 50:
+                season = entry
+    return day, season, label
+
+
 def hi_prices(flat: str):
     """Day and season pass from a Holidayinfo resort page. Columns are Adult | Junior/Senior | Child,
     so the child price is the last number of the row. A number followed by "hours"/"days" starts the
@@ -831,11 +884,11 @@ def hi_prices(flat: str):
     if m:
         nums = [_price(x) for x in m.group(1).split()]
         if nums and nums[0]:
-            day = {"adult": nums[0], "child": nums[-1] if len(nums) >= 2 else None}
+            day = {"adult": nums[0], "adult_to": None, "child": nums[-1] if len(nums) >= 2 else None, "child_to": None}
     for m in re.finditer(r"\bseason(?:al)?\b[^\d]{0,30}?((?:" + num + r"\s*){1,4})", flat, re.I):
         nums = [_price(x) for x in m.group(1).split()]
         if nums and nums[0] and nums[0] >= 50:
-            season = {"adult": nums[0], "child": nums[-1] if len(nums) >= 2 else None}
+            season = {"adult": nums[0], "adult_to": None, "child": nums[-1] if len(nums) >= 2 else None, "child_to": None}
             break
     return day, season
 
@@ -886,9 +939,12 @@ def resort_details(refs: dict) -> dict:
                     out["website"] = site if site.startswith("http") else "https://" + site
             title = re.search(r"skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}/\d{2,4})", flat, re.I)
             head = re.search(r"(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}/\d{2,4})", flat)
-            day, season = hi_prices(flat)
+            day, season, dates = hi_prices_table(soup)
+            if not (day or season):
+                day, season = hi_prices(flat)
             if (day or season) and not (out["prices"]):
-                t, h = (title.group(1) if title else None), (head.group(1) if head else None)
+                # season: the table's header ("WINTER 2024/25", "SEASON 2023/2024") or its dates (28.11.2026 - 29.3.2027)
+                t, h = (title.group(1) if title else None), (head.group(1) if head else dates)
                 note = None
                 if t and h and t[:4] != h[:4]:
                     note = f"The page is titled {t} but its table says {h}; check the resort's site."
