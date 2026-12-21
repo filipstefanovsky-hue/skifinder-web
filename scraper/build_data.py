@@ -18,6 +18,35 @@ out_file.parent.mkdir(parents=True, exist_ok=True)
 cache = sf.load_json(sf.CACHE_FILE, {})
 data = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sources": {}, "errors": {}}
 
+def describe_page(url: str) -> None:
+    """Print how the page is built (into the job's log only), so the parser can be fixed against
+    the real page: size, whether the resort cards are in the HTML, the links, and the HTML around
+    the first lift count."""
+    import re
+    try:
+        page = sf.fetch(url)
+    except Exception as e:
+        print(f"  [page] could not read {url}: {e}")
+        return
+    low = page.lower()
+    print(f"  [page] {len(page)} characters; 'naprave' x{low.count('naprave')}, 'danes' x{low.count('danes')}, "
+          f"'<script' x{low.count('<script')}; framework hints: "
+          + ", ".join(k for k in ("__next_data__", "ng-version", "data-reactroot", "id=\"app\"", "id=\"root\"", "wire:", "x-data", "livewire") if k in low))
+    hrefs = []
+    for h in re.findall(r'href\s*=\s*["\']([^"\']+)', page):
+        if h not in hrefs and not h.startswith(("#", "mailto:", "tel:")) and not h.endswith((".css", ".png", ".jpg", ".svg", ".ico", ".js", ".webp")):
+            hrefs.append(h)
+    print(f"  [page] {len(hrefs)} links, first 40: {hrefs[:40]}")
+    i = low.find("naprave")
+    if i >= 0:
+        snippet = re.sub(r"\s+", " ", page[max(0, i - 1500): i + 300])
+        print(f"  [page] HTML around the first 'Naprave':\n{snippet}")
+    else:
+        m = re.search(r"<body[^>]*>(.{0,1500})", page, re.S | re.I)
+        body = re.sub(r"\s+", " ", m.group(1) if m else page[:1500])
+        print(f"  [page] no 'Naprave' in the HTML; start of body:\n{body}")
+
+
 for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holidayinfo", sf.fetch_holidayinfo)):
     try:
         resorts = fetch()
@@ -30,6 +59,8 @@ for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holiday
     except Exception as e:                       # one source failing must not take the other down
         data["errors"][name] = str(e)
         print(f"! {name} failed: {e}")
+        if name == "snezni-telefon":
+            describe_page(sf.BASE + "/")
     time.sleep(1)
 
 sf.save_json(sf.CACHE_FILE, cache)

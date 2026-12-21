@@ -133,11 +133,20 @@
     if (m) r.snow_cm = +m[1];
   }
 
+  // "/krvavec", "krvavec", "https://www.snezni-telefon.si/krvavec", "/smucisca/krvavec" -> "krvavec"
   function slugFromHref(href) {
-    href = String(href || "").split("?")[0].split("#")[0].replace(/\/+$/, "");
-    if (href.startsWith(ST_BASE)) href = href.slice(ST_BASE.length);
-    if (!href.startsWith("/") || (href.match(/\//g) || []).length !== 1) return null;
-    return href.slice(1) || null;
+    href = String(href || "").trim().split("?")[0].split("#")[0].replace(/\/+$/, "");
+    if (/^(https?:)?\/\//.test(href)) {
+      const m = href.match(/^(?:https?:)?\/\/(?:www\.)?snezni-telefon\.si(\/.*)?$/);
+      if (!m) return null;
+      href = m[1] || "";
+    }
+    if (/^(mailto|tel|javascript):/.test(href)) return null;
+    let parts = href.split("/").filter(p => p && p !== ".");
+    if (parts.length === 2 && ["smucisca", "smucisce", "smucisce-info", "resort"].includes(parts[0])) parts = parts.slice(1);
+    if (parts.length !== 1) return null;
+    const slug = parts[0].replace(/\.(html?|php|aspx?)$/, "");
+    return /^[a-z0-9][a-z0-9-]*$/.test(slug) ? slug : null;
   }
 
   // the resort link itself when it is the whole card (current site), else its smallest ancestor

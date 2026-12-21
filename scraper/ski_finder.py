@@ -205,12 +205,23 @@ def parse_status_text(text: str, r: Resort) -> None:
 
 
 def slug_from_href(href: str) -> str | None:
-    href = href.split("?")[0].split("#")[0].rstrip("/")
-    if href.startswith(BASE):
-        href = href[len(BASE):]
-    if not href.startswith("/") or href.count("/") != 1:
+    """Resort slug from a Snežni telefon link: "/krvavec", "krvavec", "https://www.snezni-telefon.si/krvavec",
+    "/smucisca/krvavec", "/smucisce/krvavec.html" all give "krvavec"."""
+    href = (href or "").strip().split("?")[0].split("#")[0].rstrip("/")
+    if re.match(r"^(https?:)?//", href):
+        m = re.match(r"^(?:https?:)?//(?:www\.)?snezni-telefon\.si(/.*)?$", href)
+        if not m:
+            return None
+        href = m.group(1) or ""
+    if href.startswith(("mailto:", "tel:", "javascript:")):
         return None
-    return href[1:] or None
+    parts = [p for p in href.split("/") if p and p != "."]
+    if len(parts) == 2 and parts[0] in ("smucisca", "smucisce", "smucisce-info", "resort"):
+        parts = parts[1:]
+    if len(parts) != 1:
+        return None
+    slug = re.sub(r"\.(html?|php|aspx?)$", "", parts[0])
+    return slug if re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug) else None
 
 
 def find_block(anchor, own_slug: str, all_slugs: set[str]):
