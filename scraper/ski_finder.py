@@ -169,20 +169,24 @@ def parse_status_text(text: str, r: Resort) -> None:
     t = clean(text)
     low = t.lower()
 
-    m = re.search(r"danes\s*(ne obratuje|obratuje|zaprto|odprto)", low)
+    # "Danes 09:00-16:00" (open), "Danes ne obratuje" (closed); older layout: "Danes obratuje 09:00 - 16:00"
+    m = re.search(r"danes\s*(ne obratuje|zaprto|obratuje|odprto|" + TIME_RANGE + ")", low)
     if m:
         r.status = "closed" if m.group(1) in ("ne obratuje", "zaprto") else "open"
 
     if r.status == "open":
-        m = re.search(r"obratuje\s*\(?\s*" + TIME_RANGE, low)
+        m = re.search(r"danes\s*(?:obratuje|odprto)?\s*\(?\s*" + TIME_RANGE, low)
         if m:
             r.hours = f"{m.group(1).replace('.', ':')}-{m.group(2).replace('.', ':')}"
 
-    m = re.search(r"naprave\D{0,15}?(\d+)\s*/\s*(\d+)", low)
+    # counts come before their label: "8/12 Naprave 9/16 Proge"
+    def count(label):
+        return re.search(r"(\d+)\s*/\s*(\d+)\s*" + label, low)
+    m = count("naprave")
     if m:
         r.lifts_open, r.lifts_total = int(m.group(1)), int(m.group(2))
 
-    m = re.search(r"proge\D{0,15}?(\d+)\s*/\s*(\d+)", low)
+    m = count("proge")
     if m:
         r.slopes_open, r.slopes_total = int(m.group(1)), int(m.group(2))
 
@@ -193,7 +197,8 @@ def parse_status_text(text: str, r: Resort) -> None:
         else:
             r.night = f"{m.group(2).replace('.', ':')}-{m.group(3).replace('.', ':')}"
 
-    m = re.search(r"(?:sne[žz]n[ae] odeja|sneg)\D{0,15}?(\d{1,3})\s*cm", low) \
+    m = re.search(r"sne[žz]n[ae] odeja\s*:?\s*(\d{1,3})\b", low) \
+        or re.search(r"(?:sne[žz]n[ae] odeja|sneg)\D{0,15}?(\d{1,3})\s*cm", low) \
         or re.search(r"(\d{1,3})\s*cm", low)
     if m:
         r.snow_cm = int(m.group(1))
@@ -209,10 +214,12 @@ def slug_from_href(href: str) -> str | None:
 
 
 def find_block(anchor, own_slug: str, all_slugs: set[str]):
-    """Smallest ancestor of the resort link that holds the status, without other resorts."""
+    """The resort link itself if it is the whole card, else its smallest ancestor that holds the
+    status without other resorts."""
     node = anchor
-    for _ in range(8):
-        node = node.parent
+    for step in range(9):
+        if step:
+            node = node.parent
         if node is None:
             return None
         text = node.get_text(" ", strip=True).lower()
@@ -220,9 +227,24 @@ def find_block(anchor, own_slug: str, all_slugs: set[str]):
         other.discard(own_slug)
         if other & all_slugs:
             return None                       # went too high: block contains other resorts
-        if "danes" in text and ("proge" in text or "obratuje" in text):
+        if "danes" in text and ("proge" in text or "naprave" in text or "obratuje" in text):
             return node
     return None
+
+
+ST_NOT_RESORTS = {"novice", "smucisca", "dogodki", "o-nas", "piskotki", "kamere", "kontakt", "assets", "iskanje"}
+
+
+def st_name(anchor, slug: str) -> str:
+    """Resort name from the card: the logo's alt text ("Rogla logo"), a heading, or the link text."""
+    img = anchor.find("img", alt=True)
+    if img and img["alt"].strip():
+        return re.sub(r"\s*logo\s*$", "", img["alt"].strip(), flags=re.I)
+    h = anchor.find(re.compile("^h[1-6]$"))
+    text = clean((h or anchor).get_text(" "))
+    if 2 < len(text) < 40 and not re.search(r"\d", text):
+        return text
+    return KNOWN_SLUGS.get(slug, slug.replace("-", " ").title())
 
 
 def scrape_home(dump: bool) -> dict[str, Resort]:
@@ -237,7 +259,7 @@ def scrape_home(dump: bool) -> dict[str, Resort]:
     anchors = {}
     for a in soup.find_all("a", href=True):
         s = slug_from_href(a["href"])
-        if s:
+        if s and s not in ST_NOT_RESORTS:
             anchors.setdefault(s, []).append(a)
 
     # Resort slugs = known ones + any link whose block contains a status line
@@ -248,8 +270,7 @@ def scrape_home(dump: bool) -> dict[str, Resort]:
             block = find_block(a, slug, candidate_slugs)
             if block is None:
                 continue
-            text = clean(a.get_text(" "))
-            name = text if 2 < len(text) < 40 and not re.search(r"\d", text) else KNOWN_SLUGS.get(slug, slug)
+            name = st_name(a, slug)
             r = Resort(slug=slug, name=name, url=f"{BASE}/{slug}", refs={"snezni-telefon": slug})
             parse_status_text(block.get_text(" ", strip=True), r)
             if r.status != "unknown":
@@ -720,6 +741,57 @@ def _official_site(soup) -> str | None:
     return None
 
 
+def st_prices(text: str) -> dict:
+    """Day and season pass from a Snežni telefon resort page. The price list may be laid out in
+    columns ("Dnevna karta", "Sezonska karta", "Odrasli: 49 €", "Odrasli: 689 €", "Otroci: 31 €", ...)
+    or one card after another; either way the n-th card goes with the n-th adult and child price."""
+    low = text.lower()
+    if "cenik" not in low:
+        return {}
+    lines = [x for x in (clean(y) for y in re.sub(r"^\s*:", "", text[low.find("cenik") + 5:]).split("\n")) if x][:60]
+    cards, adults, kids = [], [], []
+    for ln in lines:
+        if re.search(r"karta\b", ln, re.I) and not re.search(r"\d", ln):
+            cards.append(ln.lower())
+        elif m := re.match(r"odrasli\s*:?\s*([\d.,]+)\s*€", ln, re.I):
+            adults.append(_num(m.group(1)))
+        elif m := re.match(r"otroci\s*:?\s*([\d.,]+)\s*€", ln, re.I):
+            kids.append(_num(m.group(1)))
+        elif re.match(r"(lokacija|splet|telefon|e-?po[šs]ta|kontakt)\b", ln, re.I):
+            break
+    out = {}
+    for i, c in enumerate(cards):
+        key = "day" if "dnevn" in c else "season" if "sezon" in c else None
+        if key and key not in out and i < len(adults):
+            out[key] = {"adult": adults[i], "child": kids[i] if i < len(kids) else None}
+    return out
+
+
+def _price(v) -> float | None:
+    """A ski pass price, not a year from a table header."""
+    x = _num(v)
+    return x if x is not None and 0 < x < 2000 else None
+
+
+def hi_prices(flat: str):
+    """Day and season pass from a Holidayinfo resort page. Columns are Adult | Junior/Senior | Child,
+    so the child price is the last number of the row. A number followed by "hours"/"days" starts the
+    next row; a year ("SEASON 2023/2024") is never a price."""
+    num = r"\d+(?:[.,]\d+)?(?![\d/])(?!\s*(?:hours?|hod|days?|dn[ií]|h\b))"
+    day = season = None
+    m = re.search(r"\b1 (?:day|deň)\b((?:\s+" + num + "){1,4})", flat, re.I)
+    if m:
+        nums = [_price(x) for x in m.group(1).split()]
+        if nums and nums[0]:
+            day = {"adult": nums[0], "child": nums[-1] if len(nums) >= 2 else None}
+    for m in re.finditer(r"\bseason(?:al)?\b[^\d]{0,30}?((?:" + num + r"\s*){1,4})", flat, re.I):
+        nums = [_price(x) for x in m.group(1).split()]
+        if nums and nums[0] and nums[0] >= 50:
+            season = {"adult": nums[0], "child": nums[-1] if len(nums) >= 2 else None}
+            break
+    return day, season
+
+
 def resort_details(refs: dict) -> dict:
     """Extra info for one resort, from every source that knows it: official website, prices, snow, avalanche."""
     out: dict = {"website": None, "prices": None, "extra": {}, "links": {}}
@@ -744,13 +816,10 @@ def resort_details(refs: dict) -> dict:
         try:
             soup = BeautifulSoup(fetch(url), "html.parser")
             text = soup.get_text("\n", strip=True)
-            seg = text[text.lower().find("cenik"):] if "cenik" in text.lower() else ""
-            day = re.search(r"Dnevna karta.*?Odrasli:\s*([\d.,]+)\s*€.*?Otroci:\s*([\d.,]+)\s*€", seg, re.S)
-            season = re.search(r"Sezonska karta.*?Odrasli:\s*([\d.,]+)\s*€(?:.*?Otroci:\s*([\d.,]+)\s*€)?", seg, re.S)
-            if day or season:
+            tickets = st_prices(text)
+            if tickets.get("day") or tickets.get("season"):
                 out["prices"] = {"source": "snezni-telefon", "url": url, "currency": "€", "season_label": None, "note": None,
-                                 "day": {"adult": _num(day.group(1)), "child": _num(day.group(2))} if day else None,
-                                 "season": {"adult": _num(season.group(1)), "child": _num(season.group(2))} if season else None}
+                                 "day": tickets.get("day"), "season": tickets.get("season")}
             out["website"] = out["website"] or _official_site(soup)
         except requests.RequestException as e:
             out["extra"]["error"] = f"Snezni telefon: {e}"
@@ -767,10 +836,9 @@ def resort_details(refs: dict) -> dict:
                 if m:
                     site = m.group(1).rstrip(".,")
                     out["website"] = site if site.startswith("http") else "https://" + site
-            title = re.search(r"skipas[a-z]*\s+(\d{4}/\d{2,4})", flat, re.I)
-            head = re.search(r"(?:WINTER|ZIMA)\s+(\d{4}/\d{2,4})", flat)
-            day = re.search(r"\b1 (?:day|deň)\b\s+([\d.,]+)(?:\s+([\d.,]+))?", flat, re.I)
-            season = re.search(r"Season(?:al)?[^\d]{0,40}?\s([\d.,]+)(?:\s+([\d.,]+))?", flat, re.I)
+            title = re.search(r"skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}/\d{2,4})", flat, re.I)
+            head = re.search(r"(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}/\d{2,4})", flat)
+            day, season = hi_prices(flat)
             if (day or season) and not (out["prices"]):
                 t, h = (title.group(1) if title else None), (head.group(1) if head else None)
                 note = None
@@ -778,8 +846,7 @@ def resort_details(refs: dict) -> dict:
                     note = f"The page is titled {t} but its table says {h}; check the resort's site."
                 out["prices"] = {"source": "holidayinfo", "url": out["links"]["holidayinfo"], "currency": "€",
                                  "season_label": h or t, "note": note,
-                                 "day": {"adult": _num(day.group(1)), "child": _num(day.group(2))} if day else None,
-                                 "season": {"adult": _num(season.group(1)), "child": _num(season.group(2))} if season else None}
+                                 "day": day, "season": season}
             sn = re.search(r"Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?", flat)
             if sn:
                 out["extra"]["snow_cm"] = int(sn.group(1))

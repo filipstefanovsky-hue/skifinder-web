@@ -115,19 +115,21 @@
   // ------------------------------------------------------------------ Snežni telefon
   function parseStatusText(text, r) {
     const low = clean(text).toLowerCase();
-    let m = low.match(/danes\s*(ne obratuje|obratuje|zaprto|odprto)/);
+    // "Danes 09:00-16:00" (open), "Danes ne obratuje" (closed); older layout: "Danes obratuje 09:00 - 16:00"
+    let m = low.match(new RegExp("danes\\s*(ne obratuje|zaprto|obratuje|odprto|" + TIME_RANGE + ")"));
     if (m) r.status = (m[1] === "ne obratuje" || m[1] === "zaprto") ? "closed" : "open";
     if (r.status === "open") {
-      m = low.match(new RegExp("obratuje\\s*\\(?\\s*" + TIME_RANGE));
+      m = low.match(new RegExp("danes\\s*(?:obratuje|odprto)?\\s*\\(?\\s*" + TIME_RANGE));
       if (m) r.hours = `${m[1].replace(".", ":")}-${m[2].replace(".", ":")}`;
     }
-    m = low.match(/naprave\D{0,15}?(\d+)\s*\/\s*(\d+)/);
+    // counts come before their label: "8/12 Naprave 9/16 Proge"
+    m = low.match(/(\d+)\s*\/\s*(\d+)\s*naprave/);
     if (m) { r.lifts_open = +m[1]; r.lifts_total = +m[2]; }
-    m = low.match(/proge\D{0,15}?(\d+)\s*\/\s*(\d+)/);
+    m = low.match(/(\d+)\s*\/\s*(\d+)\s*proge/);
     if (m) { r.slopes_open = +m[1]; r.slopes_total = +m[2]; }
     m = low.match(new RegExp("no[čc]na smuka\\s*:?\\s*(ne obratuje|" + TIME_RANGE + ")"));
     if (m) r.night = m[1].startsWith("ne") ? "closed" : `${m[2].replace(".", ":")}-${m[3].replace(".", ":")}`;
-    m = low.match(/(?:sne[žz]n[ae] odeja|sneg)\D{0,15}?(\d{1,3})\s*cm/) || low.match(/(\d{1,3})\s*cm/);
+    m = low.match(/sne[žz]n[ae] odeja\s*:?\s*(\d{1,3})\b/) || low.match(/(?:sne[žz]n[ae] odeja|sneg)\D{0,15}?(\d{1,3})\s*cm/) || low.match(/(\d{1,3})\s*cm/);
     if (m) r.snow_cm = +m[1];
   }
 
@@ -138,18 +140,29 @@
     return href.slice(1) || null;
   }
 
+  // the resort link itself when it is the whole card (current site), else its smallest ancestor
+  // that holds the status without other resorts
   function findBlock(anchor, ownSlug, allSlugs) {
     let node = anchor;
-    for (let k = 0; k < 8; k++) {
-      node = node.parentElement;
+    for (let k = 0; k < 9; k++) {
+      if (k) node = node.parentElement;
       if (!node) return null;
       const text = (node.textContent || "").toLowerCase();
       const others = new Set([...node.querySelectorAll("a[href]")].map(a => slugFromHref(a.getAttribute("href"))));
       others.delete(ownSlug);
       for (const o of others) if (o && allSlugs.has(o)) return null;
-      if (text.includes("danes") && (text.includes("proge") || text.includes("obratuje"))) return node;
+      if (text.includes("danes") && (text.includes("proge") || text.includes("naprave") || text.includes("obratuje"))) return node;
     }
     return null;
+  }
+
+  const ST_NOT_RESORTS = new Set(["novice", "smucisca", "dogodki", "o-nas", "piskotki", "kamere", "kontakt", "assets", "iskanje"]);
+  function stName(a, slug) {          // logo alt text ("Rogla logo"), a heading, or the link text
+    const img = a.querySelector("img[alt]");
+    if (img && img.getAttribute("alt").trim()) return img.getAttribute("alt").trim().replace(/\s*logo\s*$/i, "");
+    const text = clean((a.querySelector("h1,h2,h3,h4,h5,h6") || a).textContent);
+    if (text.length > 2 && text.length < 40 && !/\d/.test(text)) return text;
+    return KNOWN_SLUGS[slug] || slug.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   }
 
   async function scrapeSnezni() {
@@ -158,7 +171,7 @@
     const anchors = new Map();
     for (const a of doc.querySelectorAll("a[href]")) {
       const s = slugFromHref(a.getAttribute("href"));
-      if (s) { if (!anchors.has(s)) anchors.set(s, []); anchors.get(s).push(a); }
+      if (s && !ST_NOT_RESORTS.has(s)) { if (!anchors.has(s)) anchors.set(s, []); anchors.get(s).push(a); }
     }
     const all = new Set([...Object.keys(KNOWN_SLUGS), ...anchors.keys()]);
     const out = {};
@@ -166,8 +179,7 @@
       for (const a of anchors.get(slug) || []) {
         const block = findBlock(a, slug, all);
         if (!block) continue;
-        const text = clean(a.textContent);
-        const name = text.length > 2 && text.length < 40 && !/\d/.test(text) ? text : (KNOWN_SLUGS[slug] || slug);
+        const name = stName(a, slug);
         const r = newResort({ slug, name, url: `${ST_BASE}/${slug}`, refs: { "snezni-telefon": slug } });
         parseStatusText(block.textContent, r);
         if (r.status !== "unknown") { out[slug] = r; break; }
@@ -403,6 +415,42 @@
     }
     return null;
   }
+  // Snežni telefon price list, laid out in columns ("Dnevna karta", "Sezonska karta", "Odrasli: 49 €",
+  // "Odrasli: 689 €", "Otroci: 31 €", ...) or card by card: the n-th card goes with the n-th prices
+  function stPrices(text) {
+    const low = text.toLowerCase();
+    if (!low.includes("cenik")) return {};
+    const lines = text.slice(low.indexOf("cenik") + 5).replace(/^\s*:/, "").split("\n").map(clean).filter(Boolean).slice(0, 60);
+    const cards = [], adults = [], kids = [];
+    for (const ln of lines) {
+      let m;
+      if (/karta\b/i.test(ln) && !/\d/.test(ln)) cards.push(ln.toLowerCase());
+      else if ((m = ln.match(/^odrasli\s*:?\s*([\d.,]+)\s*€/i))) adults.push(num(m[1]));
+      else if ((m = ln.match(/^otroci\s*:?\s*([\d.,]+)\s*€/i))) kids.push(num(m[1]));
+      else if (/^(lokacija|splet|telefon|e-?po[šs]ta|kontakt)\b/i.test(ln)) break;
+    }
+    const out = {};
+    cards.forEach((c, i) => {
+      const key = c.includes("dnevn") ? "day" : c.includes("sezon") ? "season" : null;
+      if (key && !out[key] && i < adults.length) out[key] = { adult: adults[i], child: i < kids.length ? kids[i] : null };
+    });
+    return out;
+  }
+  // Holidayinfo: columns Adult | Junior/Senior | Child, so the child price is the row's last number;
+  // a number followed by "hours"/"days" starts the next row, and a year ("SEASON 2023/2024") is no price
+  function hiPrices(flat) {
+    const price = x => { const v = num(x); return v != null && v > 0 && v < 2000 ? v : null; };
+    const N = "\\d+(?:[.,]\\d+)?(?![\\d/])(?!\\s*(?:hours?|hod|days?|dn[ií]|h\\b))";
+    let day = null, season = null;
+    let m = flat.match(new RegExp("\\b1 (?:day|deň)\\b((?:\\s+" + N + "){1,4})", "i"));
+    if (m) { const n = m[1].trim().split(/\s+/).map(price); if (n[0]) day = { adult: n[0], child: n.length >= 2 ? n[n.length - 1] : null }; }
+    for (const mm of flat.matchAll(new RegExp("\\bseason(?:al)?\\b[^\\d]{0,30}?((?:" + N + "\\s*){1,4})", "gi"))) {
+      const n = mm[1].trim().split(/\s+/).map(price);
+      if (n[0] && n[0] >= 50) { season = { adult: n[0], child: n.length >= 2 ? n[n.length - 1] : null }; break; }
+    }
+    return { day, season };
+  }
+
   async function details(refs) {
     const out = { website: null, prices: null, extra: {}, links: {} };
     if (!pageSources()) {                 // website: prices and sites from the daily job
@@ -436,11 +484,9 @@
       out.links["snezni-telefon"] = url;
       try {
         const html = await getText(url), text = pageText(html), low = text.toLowerCase();
-        const seg = low.includes("cenik") ? text.slice(low.indexOf("cenik")) : "";
-        const day = seg.match(/Dnevna karta[\s\S]*?Odrasli:\s*([\d.,]+)\s*€[\s\S]*?Otroci:\s*([\d.,]+)\s*€/);
-        const season = seg.match(/Sezonska karta[\s\S]*?Odrasli:\s*([\d.,]+)\s*€(?:[\s\S]*?Otroci:\s*([\d.,]+)\s*€)?/);
-        if (day || season) out.prices = { source: "snezni-telefon", url, currency: "€", season_label: null, note: null,
-          day: day ? { adult: num(day[1]), child: num(day[2]) } : null, season: season ? { adult: num(season[1]), child: num(season[2]) } : null };
+        const t = stPrices(text);
+        if (t.day || t.season) out.prices = { source: "snezni-telefon", url, currency: "€", season_label: null, note: null,
+          day: t.day || null, season: t.season || null };
         out.website = out.website || officialSite(new DOMParser().parseFromString(html, "text/html"));
       } catch (e) { out.extra.error = `Snežni telefon: ${e.message}`; }
     }
@@ -449,14 +495,13 @@
       try {
         const flat = clean(pageText(await getText(`${HI_BASE}/en/${refs.holidayinfo}`)));
         if (!out.website) { const m = flat.match(/Web:\s*(\S+)/); if (m) { const w = m[1].replace(/[.,]$/, ""); out.website = /^http/.test(w) ? w : "https://" + w; } }
-        const title = flat.match(/skipas[a-z]*\s+(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA)\s+(\d{4}\/\d{2,4})/);
-        const day = flat.match(/\b1 (?:day|deň)\b\s+([\d.,]+)(?:\s+([\d.,]+))?/i);
-        const season = flat.match(/Season(?:al)?[^\d]{0,40}?\s([\d.,]+)(?:\s+([\d.,]+))?/i);
+        const title = flat.match(/skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}\/\d{2,4})/);
+        const { day, season } = hiPrices(flat);
         if ((day || season) && !out.prices) {
           const t = title?.[1], h = head?.[1];
           out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null,
             note: t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its table says ${h}; check the resort's site.` : null,
-            day: day ? { adult: num(day[1]), child: num(day[2]) } : null, season: season ? { adult: num(season[1]), child: num(season[2]) } : null };
+            day, season };
         }
         const sn = flat.match(/Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?/);
         if (sn) { out.extra.snow_cm = +sn[1]; out.extra.condition = out.extra.condition || (sn[2] || "").trim() || null; }
@@ -517,7 +562,7 @@
     details(refs) { return details(refs || {}); },
     setWebOnly(v) { webOnly = !!v; },
     get webOnly() { return webOnly; },
-    _test: { fetchHolidayinfo, nearSlovakia, dayInRange },
+    _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni },
     // exposed for testing
     _parseStatusText: parseStatusText, _mergeSources: mergeSources, _norm: norm,
   };
