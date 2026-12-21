@@ -12,7 +12,7 @@ import ski_finder as sf
 out_file = Path(sys.argv[1] if len(sys.argv) > 1 else "site/data/live.json")
 DETAILS_FILE = Path(__file__).with_name("details.json")
 DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this (so once a day)
-DETAILS_VERSION = 5                     # raise when the price parsing changes, to read everything again now
+DETAILS_VERSION = 6                     # raise when the price parsing changes, to read everything again now
 COORDS_VERSION = 3                      # raise to look up every resort's position again
 found: dict[str, list] = {}
 out_file.parent.mkdir(parents=True, exist_ok=True)

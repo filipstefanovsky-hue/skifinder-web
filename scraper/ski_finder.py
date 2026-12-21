@@ -822,9 +822,12 @@ def _price(v) -> float | None:
 
 
 HI_DAY_ROW = re.compile(r"^(1\s*-?\s*(day|deň|den|dňov|dnov|denn)|jednodňov|denn[ýáy]|celodenn[ýáy]|full[- ]day|whole[- ]day|all[- ]day|day\b|deň\b)", re.I)
+HI_DAY_TABLE = re.compile(r"1\s*-?\s*(deň|den|day|dňov)|denn[ýáy]", re.I)       # a whole table of day passes (rows by month)
 HI_SEASON_ROW = re.compile(r"^(season|sezón|sezon|celosezón)", re.I)
-HI_ADULT_COL = re.compile(r"adult|dospel", re.I)
+HI_ADULT_COL = re.compile(r"adult|dosp", re.I)
 HI_CHILD_COL = re.compile(r"child|kid|deti|dieť|diet|junior", re.I)
+HI_YEARS = re.compile(r"(20\d\d)\s*/\s*(20\d\d|\d\d)\b")
+HI_DATES = re.compile(r"\d{1,2}\.\s?\d{1,2}\.\s?(20\d\d)\s*[-–]\s*(?:&nbsp;)?\s*\d{1,2}\.\s?\d{1,2}\.\s?(20\d\d)")
 NUM = r"\d{1,4}(?:[.,]\d{1,2})?"
 
 
@@ -837,41 +840,83 @@ def cell_price(text: str):
     return (lo, hi if hi and hi != lo else None) if lo else None
 
 
+def table_grid(table) -> list[list[str]]:
+    """The table as a grid of cell texts, with colspan / rowspan cells repeated in every column / row
+    they cover, so a column index means the same thing in every row."""
+    grid, carry = [], {}                       # carry: column -> (rows left, text) from rowspans above
+    for tr in table.find_all("tr"):
+        row, col = [], 0
+        cells = iter(tr.find_all(["th", "td"]))
+        cell = next(cells, None)
+        while cell is not None or carry.get(col):
+            if carry.get(col):
+                left, text = carry[col]
+                row.append(text)
+                carry[col] = (left - 1, text) if left > 1 else None
+                col += 1
+                continue
+            text = clean(cell.get_text(" ")).replace("\xa0", " ")
+            span = int(cell.get("colspan", 1) or 1)
+            down = int(cell.get("rowspan", 1) or 1)
+            for _ in range(max(span, 1)):
+                row.append(text)
+                if down > 1:
+                    carry[col] = (down - 1, text)
+                col += 1
+            cell = next(cells, None)
+        if row:
+            grid.append(row)
+    return grid
+
+
 def hi_prices_table(soup):
-    """Day and season pass from Holidayinfo's price tables, which differ per resort, in English or
-    Slovak: rows like "1 day", "Denný", "1-dňový (…)", "Seasonal", "Sezónny"; prices "34", "49,00 €"
-    or ranges "67 - 79 Eur"; adult and child columns from the header ("Adult", "Dospelí", "Child",
-    "Deti do 140 cm"), else first and last. Returns (day, season, season dates from the header)."""
-    day = season = label = None
+    """Day and season pass from Holidayinfo's price tables, which differ per resort (English or Slovak):
+    day rows "1 day", "Denný", "Celodenný - …", "1-dňový (…)" or a whole "skipas 1 deň" table by month;
+    season rows "Seasonal", "Sezónny …"; prices "34", "49,00 €" or ranges "67 - 79 Eur". Adult and
+    child columns come from the (possibly two-level) header: "Adult", "Dospelý", "dosp.", "Child",
+    "Deti", "Dieťa". Several day rows become one from-to range. Returns (day, season, season label of
+    that same table)."""
     for table in soup.find_all("table"):
-        cols = []
-        for tr in table.find_all("tr"):
-            cells = tr.find_all(["th", "td"])
-            texts = [clean(c.get_text(" ")).replace("\xa0", " ") for c in cells]
-            if not texts:
-                continue
-            values = [cell_price(t) for t in texts[1:]]
-            if not any(values):
-                if any(HI_ADULT_COL.search(t) or HI_CHILD_COL.search(t) for t in texts):
-                    m = re.search(r"(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))\s*[-–]\s*(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))", " ".join(texts))
-                    if m and not label:
-                        label = f"{m.group(2)}/{m.group(4)[2:]}" if m.group(2) != m.group(4) else m.group(2)
-                    cols = texts
-                    if cols and (not cols[0] or not (HI_ADULT_COL.search(cols[0]) or HI_CHILD_COL.search(cols[0]))):
-                        cols = cols[1:]
-                continue
-            got = [v for v in values if v]
-            a = next((i for i, c in enumerate(cols) if HI_ADULT_COL.search(c)), None)
-            ch = next((i for i, c in enumerate(cols) if HI_CHILD_COL.search(c)), None)
-            adult = values[a] if a is not None and a < len(values) and values[a] else got[0]
-            child = values[ch] if ch is not None and ch < len(values) and values[ch] else (got[-1] if len(got) > 1 else None)
-            entry = {"adult": adult[0], "adult_to": adult[1],
-                     "child": child[0] if child else None, "child_to": child[1] if child else None}
-            if day is None and HI_DAY_ROW.search(texts[0]):
-                day = entry
-            elif season is None and HI_SEASON_ROW.search(texts[0]) and adult[0] >= 50:
-                season = entry
-    return day, season, label
+        grid = table_grid(table)
+        width = max((len(r) for r in grid), default=0)
+        heads, body = [], []
+        for r in grid:
+            r = r + [""] * (width - len(r))
+            (body if any(cell_price(t) for t in r[1:]) else heads).append(r)
+        if not body:
+            continue
+        labels = [" ".join(h[j] for h in heads) for j in range(width)]
+        adult_cols = [j for j in range(1, width) if HI_ADULT_COL.search(labels[j])] or [1]
+        child_cols = [j for j in range(1, width) if HI_CHILD_COL.search(labels[j])] or ([width - 1] if width > 2 else [])
+        day_table = bool(heads) and bool(HI_DAY_TABLE.search(heads[0][0]))
+
+        def collect(rows, cols):
+            vals = [cell_price(r[j]) for r in rows for j in cols if j < len(r)]
+            vals = [v for v in vals if v]
+            if not vals:
+                return None, None
+            lo, hi = min(v[0] for v in vals), max(v[1] or v[0] for v in vals)
+            return lo, (hi if hi != lo else None)
+
+        def entry(rows):
+            a, a_to = collect(rows, adult_cols)
+            c, c_to = collect(rows, child_cols)
+            return {"adult": a, "adult_to": a_to, "child": c, "child_to": c_to} if a else None
+
+        day_rows = body if day_table else [r for r in body if HI_DAY_ROW.search(r[0])]
+        season_rows = [r for r in body if HI_SEASON_ROW.search(r[0])]
+        day, season = entry(day_rows) if day_rows else None, entry(season_rows) if season_rows else None
+        if season and season["adult"] < 50:
+            season = None
+        if not (day or season):
+            continue
+        head_text = " ".join(" ".join(h) for h in heads)
+        m = HI_YEARS.search(head_text)
+        label = f"{m.group(1)}/{m.group(2)}" if m else None
+        if not label and (m := HI_DATES.search(head_text)):
+            label = f"{m.group(1)}/{m.group(2)[2:]}" if m.group(1) != m.group(2) else m.group(1)
+        return day, season, label
+    return None, None, None
 
 
 def hi_prices(flat: str):
@@ -939,15 +984,18 @@ def resort_details(refs: dict) -> dict:
                     out["website"] = site if site.startswith("http") else "https://" + site
             title = re.search(r"skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}/\d{2,4})", flat, re.I)
             head = re.search(r"(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}/\d{2,4})", flat)
-            day, season, dates = hi_prices_table(soup)
+            day, season, table_season = hi_prices_table(soup)
             if not (day or season):
                 day, season = hi_prices(flat)
+                table_season = head.group(1) if head else None
             if (day or season) and not (out["prices"]):
                 # season: the table's header ("WINTER 2024/25", "SEASON 2023/2024") or its dates (28.11.2026 - 29.3.2027)
-                t, h = (title.group(1) if title else None), (head.group(1) if head else dates)
+                t, h = (title.group(1) if title else None), table_season
                 note = None
                 if t and h and t[:4] != h[:4]:
-                    note = f"The page is titled {t} but its table says {h}; check the resort's site."
+                    note = f"The page is titled {t} but its price table says {h}; check the resort's site."
+                if re.search(r"dynamick|dynamic pric", flat, re.I):
+                    note = (note + " " if note else "") + "Dynamic pricing: the price depends on the day, often cheaper online."
                 out["prices"] = {"source": "holidayinfo", "url": out["links"]["holidayinfo"], "currency": "€",
                                  "season_label": h or t, "note": note,
                                  "day": day, "season": season}

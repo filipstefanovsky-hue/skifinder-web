@@ -481,7 +481,9 @@
   // Holidayinfo price tables in English or Slovak: rows "1 day" / "Denný" / "Celodenný" and "Seasonal" / "Sezónny";
   // adult and child columns from the header ("Adult", "DOSPELÍ", "Child", "DETI do 140 cm"), else first and last
   const HI_DAY_ROW = /^(1\s*-?\s*(day|deň|den|dňov|dnov|denn)|jednodňov|denn[ýáy]|celodenn[ýáy]|full[- ]day|whole[- ]day|all[- ]day|day\b|deň\b)/i;
-  const HI_SEASON_ROW = /^(season|sezón|sezon|celosezón)/i, HI_ADULT_COL = /adult|dospel/i, HI_CHILD_COL = /child|kid|deti|dieť|diet|junior/i;
+  const HI_DAY_TABLE = /1\s*-?\s*(deň|den|day|dňov)|denn[ýáy]/i;      // a whole table of day passes (rows by month)
+  const HI_SEASON_ROW = /^(season|sezón|sezon|celosezón)/i, HI_ADULT_COL = /adult|dosp/i, HI_CHILD_COL = /child|kid|deti|dieť|diet|junior/i;
+  const HI_YEARS = /(20\d\d)\s*\/\s*(20\d\d|\d\d)\b/, HI_DATES = /\d{1,2}\.\s?\d{1,2}\.\s?(20\d\d)\s*[-–]\s*\d{1,2}\.\s?\d{1,2}\.\s?(20\d\d)/;
   // "34", "49,00 Eur" -> [34, null]; "67 - 79 Eur" -> [67, 79]; anything else -> null
   function cellPrice(t) {
     const m = String(t).match(/^\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:[-–]\s*(\d{1,4}(?:[.,]\d{1,2})?))?\s*(?:€|eur\.?)?\s*$/i);
@@ -490,35 +492,62 @@
     const lo = ok(m[1]), hi = m[2] ? ok(m[2]) : null;
     return lo ? [lo, hi && hi !== lo ? hi : null] : null;
   }
-  // Holidayinfo price tables differ per resort: rows "1 day", "Denný", "1-dňový (…)", "Seasonal", "Sezónny";
-  // prices "34", "49,00 €" or ranges "67 - 79 Eur"; adult/child columns from the header, else first and last
-  function hiPricesTable(doc) {
-    let day = null, season = null, label = null;
-    for (const table of doc.querySelectorAll("table")) {
-      let cols = [];
-      for (const tr of table.querySelectorAll("tr")) {
-        const texts = [...tr.querySelectorAll("th,td")].map(c => clean(c.textContent).replace(/\u00a0/g, " "));
-        if (!texts.length) continue;
-        const values = texts.slice(1).map(cellPrice);
-        if (!values.some(Boolean)) {
-          if (texts.some(t => HI_ADULT_COL.test(t) || HI_CHILD_COL.test(t))) {
-            const m = texts.join(" ").match(/(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))\s*[-–]\s*(\d{1,2}\.\s?\d{1,2}\.\s?(\d{4}))/);
-            if (m && !label) label = m[2] !== m[4] ? `${m[2]}/${m[4].slice(2)}` : m[2];
-            cols = texts;
-            if (cols.length && (!cols[0] || !(HI_ADULT_COL.test(cols[0]) || HI_CHILD_COL.test(cols[0])))) cols = cols.slice(1);
-          }
-          continue;
+  // the table as a grid of texts, colspan / rowspan cells repeated in every column / row they cover
+  function tableGrid(table) {
+    const grid = [], carry = {};
+    for (const tr of table.querySelectorAll("tr")) {
+      const row = [], cells = [...tr.querySelectorAll(":scope > th, :scope > td")];
+      let col = 0, k = 0;
+      while (k < cells.length || carry[col]) {
+        if (carry[col]) {
+          const [left, text] = carry[col];
+          row.push(text); carry[col] = left > 1 ? [left - 1, text] : null; col++; continue;
         }
-        const got = values.filter(Boolean);
-        const a = cols.findIndex(c => HI_ADULT_COL.test(c)), ch = cols.findIndex(c => HI_CHILD_COL.test(c));
-        const adult = a >= 0 && values[a] ? values[a] : got[0];
-        const child = ch >= 0 && values[ch] ? values[ch] : (got.length > 1 ? got[got.length - 1] : null);
-        const entry = { adult: adult[0], adult_to: adult[1], child: child ? child[0] : null, child_to: child ? child[1] : null };
-        if (!day && HI_DAY_ROW.test(texts[0])) day = entry;
-        else if (!season && HI_SEASON_ROW.test(texts[0]) && adult[0] >= 50) season = entry;
+        const c = cells[k++], text = clean(c.textContent).replace(/\u00a0/g, " ");
+        const span = Math.max(+c.getAttribute("colspan") || 1, 1), down = +c.getAttribute("rowspan") || 1;
+        for (let x = 0; x < span; x++) { row.push(text); if (down > 1) carry[col] = [down - 1, text]; col++; }
       }
+      if (row.length) grid.push(row);
     }
-    return { day, season, label };
+    return grid;
+  }
+  // Holidayinfo price tables differ per resort: day rows "1 day", "Denný", "Celodenný - …", "1-dňový (…)" or a whole
+  // "skipas 1 deň" table by month; season rows "Sezónny …"; adult/child columns from a (two-level) header
+  // ("Dospelý", "dosp.", "Deti", "Dieťa"); several day rows become one from-to range; season label from the same table
+  function hiPricesTable(doc) {
+    for (const table of doc.querySelectorAll("table")) {
+      const grid = tableGrid(table), width = Math.max(0, ...grid.map(r => r.length));
+      const heads = [], body = [];
+      for (let r of grid) { r = [...r, ...Array(width - r.length).fill("")]; (r.slice(1).some(cellPrice) ? body : heads).push(r); }
+      if (!body.length) continue;
+      const labels = Array.from({ length: width }, (_, j) => heads.map(h => h[j]).join(" "));
+      let adultCols = labels.map((l, j) => j && HI_ADULT_COL.test(l) ? j : -1).filter(j => j > 0);
+      let childCols = labels.map((l, j) => j && HI_CHILD_COL.test(l) ? j : -1).filter(j => j > 0);
+      if (!adultCols.length) adultCols = [1];
+      if (!childCols.length) childCols = width > 2 ? [width - 1] : [];
+      const dayTable = heads.length > 0 && HI_DAY_TABLE.test(heads[0][0]);
+      const collect = (rows, cols) => {
+        const vals = rows.flatMap(r => cols.map(j => cellPrice(r[j] || ""))).filter(Boolean);
+        if (!vals.length) return [null, null];
+        const lo = Math.min(...vals.map(v => v[0])), hi = Math.max(...vals.map(v => v[1] || v[0]));
+        return [lo, hi !== lo ? hi : null];
+      };
+      const entry = rows => {
+        const [a, aTo] = collect(rows, adultCols), [c, cTo] = collect(rows, childCols);
+        return a ? { adult: a, adult_to: aTo, child: c, child_to: cTo } : null;
+      };
+      const dayRows = dayTable ? body : body.filter(r => HI_DAY_ROW.test(r[0]));
+      const seasonRows = body.filter(r => HI_SEASON_ROW.test(r[0]));
+      const day = dayRows.length ? entry(dayRows) : null;
+      let season = seasonRows.length ? entry(seasonRows) : null;
+      if (season && season.adult < 50) season = null;
+      if (!day && !season) continue;
+      const headText = heads.map(h => h.join(" ")).join(" ");
+      let m = headText.match(HI_YEARS), label = m ? `${m[1]}/${m[2]}` : null;
+      if (!label && (m = headText.match(HI_DATES))) label = m[1] !== m[2] ? `${m[1]}/${m[2].slice(2)}` : m[1];
+      return { day, season, label };
+    }
+    return { day: null, season: null, label: null };
   }
   function hiPrices(flat) {
     const price = x => { const v = num(x); return v != null && v > 0 && v < 2000 ? v : null; };
@@ -579,13 +608,13 @@
         const flat = clean(pageText(hiHtml));
         if (!out.website) { const m = flat.match(/Web:\s*(\S+)/); if (m) { const w = m[1].replace(/[.,]$/, ""); out.website = /^http/.test(w) ? w : "https://" + w; } }
         const title = flat.match(/skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}\/\d{2,4})/);
-        let { day, season, label: dates } = hiPricesTable(new DOMParser().parseFromString(hiHtml, "text/html"));
-        if (!day && !season) ({ day, season } = hiPrices(flat));
+        let { day, season, label: tableSeason } = hiPricesTable(new DOMParser().parseFromString(hiHtml, "text/html"));
+        if (!day && !season) { ({ day, season } = hiPrices(flat)); tableSeason = head?.[1] || null; }
         if ((day || season) && !out.prices) {
-          const t = title?.[1], h = head?.[1] || dates;
-          out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null,
-            note: t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its table says ${h}; check the resort's site.` : null,
-            day, season };
+          const t = title?.[1], h = tableSeason;
+          let note = t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its price table says ${h}; check the resort's site.` : null;
+          if (/dynamick|dynamic pric/i.test(flat)) note = (note ? note + " " : "") + "Dynamic pricing: the price depends on the day, often cheaper online.";
+          out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null, note, day, season };
         }
         const sn = flat.match(/Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?/);
         if (sn) { out.extra.snow_cm = +sn[1]; out.extra.condition = out.extra.condition || (sn[2] || "").trim() || null; }
