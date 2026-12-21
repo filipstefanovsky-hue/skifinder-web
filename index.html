@@ -319,8 +319,9 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* ---------------- detail card (floating sheet over the map) ---------------- */
-  #detail { position: absolute; z-index: 500; left: 16px; bottom: 16px; width: min(560px, calc(100% - 32px));
-            max-height: calc(100% - 32px); overflow-y: auto; background: var(--sheet); border: 1px solid var(--card-line);
+  #detail { position: absolute; z-index: 500; left: 16px; bottom: 44px; width: min(560px, calc(100% - 32px));
+            max-height: calc(100% - 132px); /* between the map's +/- buttons (top left) and its credit line (bottom) */
+            overflow-y: auto; background: var(--sheet); border: 1px solid var(--card-line);
             backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             border-radius: var(--r-float); box-shadow: 0 10px 40px rgba(15, 76, 138, .22); padding: 14px 16px 14px; }
   #detail[hidden] { display: none; }

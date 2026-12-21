@@ -430,6 +430,47 @@ def fetch_holidayinfo() -> dict[str, Resort]:
                     r.warnings.append(f"Operates {op.strip().split()[0]} only")
             out[sl] = r
             break
+    return group_parts(out)
+
+
+PART_SUFFIX = re.compile(r"^(.+?)\s+(sever|juh|north|south|východ|západ)$", re.I)
+
+
+def part_base(name: str) -> str | None:
+    """"Jasná sever" -> "Jasná", "Donovaly - Záhradište" -> "Donovaly"; None if the name has no parts."""
+    n = clean(name)
+    if m := PART_SUFFIX.match(n):
+        return m.group(1)
+    if " - " in n:
+        return n.split(" - ", 1)[0].strip()
+    return None
+
+
+def group_parts(resorts: dict[str, Resort]) -> dict[str, Resort]:
+    """Holidayinfo lists some resorts in parts (Jasná sever / juh, Donovaly - Záhradište / Nová hoľa,
+    Vrátna - Paseky / Chleb / …). Parts that share a base name become one resort: open if any part is
+    open, lifts added up, prices and page from the first part."""
+    groups: dict[str, list[Resort]] = {}
+    for r in resorts.values():
+        base = part_base(r.name)
+        groups.setdefault(norm(base) if base and len(norm(base)) >= 4 else "#" + r.slug, []).append(r)
+    out = {}
+    for key, parts in groups.items():
+        if len(parts) == 1:
+            out[parts[0].slug] = parts[0]
+            continue
+        first, base = parts[0], part_base(parts[0].name)
+        names = [clean(p.name)[len(base):].strip(" -") or p.name for p in parts]
+        g = Resort(slug=first.slug, name=f"{base} ({', '.join(names)})", url=first.url, source=first.source,
+                   refs=dict(first.refs), aliases=[norm(base)] + [norm(p.name) for p in parts] + [norm(p.slug) for p in parts])
+        statuses = {p.status for p in parts}
+        g.status = "open" if "open" in statuses else "closed" if statuses == {"closed"} else "unknown"
+        known = [p for p in parts if p.lifts_total is not None]
+        if known:
+            g.lifts_open = sum(p.lifts_open or 0 for p in known)
+            g.lifts_total = sum(p.lifts_total for p in known)
+        g.warnings = sorted({w for p in parts for w in p.warnings if p.status == "open" or g.status != "open"})
+        out[g.slug] = g
     return out
 
 
@@ -452,6 +493,8 @@ def merge_sources(sources: list[tuple[str, dict[str, Resort]]]) -> dict[str, Res
             rk = {norm(r.slug), norm(r.name), *r.aliases}
             hit = None
             for i, m in enumerate(merged):
+                if src_name in m.source.split("+"):
+                    continue                          # a source never lists the same resort twice
                 if rk & keys[i] or (r.lat is not None and m.lat is not None
                                     and haversine((r.lat, r.lon), (m.lat, m.lon)) < 3):
                     hit = i
@@ -471,12 +514,16 @@ def merge_sources(sources: list[tuple[str, dict[str, Resort]]]) -> dict[str, Res
                 for f in STATUS_FIELDS:
                     if getattr(m, f) is None and getattr(r, f) is not None:
                         setattr(m, f, getattr(r, f))
-            if r.lat is not None and (m.lat is None or m.coord_source != "source"):
-                if r.coord_source == "source" or m.lat is None:
-                    m.lat, m.lon, m.coord_source = r.lat, r.lon, r.coord_source
-            m.warnings += r.warnings
+            # positions: checked by hand ("known") > the source's own > looked up by name/address
+            rank = {"known": 3, "source": 2}
+            if r.lat is not None and (m.lat is None or rank.get(r.coord_source, 1) > rank.get(m.coord_source, 1)):
+                m.lat, m.lon, m.coord_source = r.lat, r.lon, r.coord_source
+            m.warnings += [w for w in r.warnings if w not in m.warnings]
             for k, v in r.refs.items():
                 m.refs.setdefault(k, v)
+    for m in merged:
+        if m.lat is not None:
+            m.warnings = [w for w in m.warnings if not w.startswith("no coordinates")]
     return {r.slug if r.source.split("+")[0] == "snezni-telefon" else f"{r.source.split('+')[0]}:{r.slug}": r
             for r in merged}
 
@@ -494,10 +541,36 @@ def geocode(query: str, countries: str | None = "si,at,hr,it,ba,sk,cz,pl,hu") ->
     return (float(hits[0]["lat"]), float(hits[0]["lon"])) if hits else None
 
 
+# Resorts whose position the lookup gets wrong or can't find (checked by hand): names and slugs as the
+# sources write them -> (lat, lon). Matched after norm(), so spelling, accents and "SKI" don't matter.
+_KNOWN = [
+    (("SKI PARK Kubínska hoľa", "ski-park-kubinska-hola", "Kubínska hoľa"), (49.25037, 19.26583)),
+    (("Donovaly", "Donovaly - Záhradište", "Donovaly - Nová hoľa", "donovaly-zahradiste", "donovaly-nova-hola"), (48.87630, 19.22668)),
+    (("Roháče - Spálená dolina", "rohace-spalena-dolina"), (49.23737, 19.71461)),
+    (("Areál PODBREZINY", "ski-sun-podbreziny", "Podbreziny"), (49.08895, 19.64928)),
+    (("Ski centrum Strednica - Ždiar", "skicentrum-strednica-zdiar", "Strednica"), (49.27362, 20.22853)),
+    (("Ski Monkova dolina - Ždiar", "monkova-dolina-zdiar", "Monkova dolina"), (49.26838, 20.24754)),
+    (("SNOWPARADISE Veľká Rača", "snowparadise-velka-raca", "Veľká Rača"), (49.41525, 18.92102)),
+    (("Ranč Regetovka SKI", "ranc-regetovka-ski", "Regetovka"), (49.41968, 21.27331)),
+]
+KNOWN_COORDS = {norm(n): ll for names, ll in _KNOWN for n in names}
+
+
+def known_coords(r: Resort) -> tuple[float, float] | None:
+    for k in (norm(r.name), norm(r.slug), *r.aliases):
+        if k in KNOWN_COORDS:
+            return KNOWN_COORDS[k]
+    base = part_base(r.name)
+    return KNOWN_COORDS.get(norm(base)) if base else None
+
+
 def resolve_coords(resorts: dict[str, Resort], cache: dict) -> None:
     overrides = load_json(OVERRIDES_FILE, {})
     coords = cache.setdefault("coords", {})
     for slug, r in resorts.items():
+        if (k := known_coords(r)) and slug not in overrides:
+            r.lat, r.lon, r.coord_source = k[0], k[1], "known"
+            continue
         if r.lat is not None and slug not in overrides:
             continue
         if slug in overrides:
@@ -971,7 +1044,7 @@ def resort_details(refs: dict) -> dict:
             out["extra"]["error"] = f"Snezni telefon: {e}"
     hi = refs.get("holidayinfo")
     if hi:
-        url = f"{HI_BASE}/en/{hi}"
+        url = f"{HI_BASE}/sk/{hi}"                 # the Slovak page; the English one keeps old price tables
         out["links"]["holidayinfo"] = f"{HI_BASE}/{hi}"
         try:
             soup = BeautifulSoup(fetch(url), "html.parser")
@@ -999,12 +1072,13 @@ def resort_details(refs: dict) -> dict:
                 out["prices"] = {"source": "holidayinfo", "url": out["links"]["holidayinfo"], "currency": "€",
                                  "season_label": h or t, "note": note,
                                  "day": day, "season": season}
-            sn = re.search(r"Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?", flat)
+            sn = re.search(r"(?:Snow|Sneh|Snehu|Výška snehu):\s*(\d+)\s*cm(?:,\s*([^\d,]{3,20}?))?(?=\s{1,}\S|$)", flat)
             if sn:
                 out["extra"]["snow_cm"] = int(sn.group(1))
                 out["extra"]["condition"] = out["extra"].get("condition") or (sn.group(2) or "").strip() or None
-            wd = dt.date.today().strftime("%A")
-            hrs = re.search(wd + r":\s*(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})(?:\s+(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}))?", flat)
+            wd_en = dt.date.today().strftime("%A")
+            wd_sk = ["Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota", "Nedeľa"][dt.date.today().weekday()]
+            hrs = re.search(f"(?:{wd_en}|{wd_sk})" + r":\s*(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})(?:\s+(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}))?", flat)
             if hrs:
                 out["extra"]["hours_today"] = " and ".join(x.replace(" ", "") for x in hrs.groups() if x)
         except requests.RequestException as e:

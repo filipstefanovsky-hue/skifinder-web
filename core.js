@@ -264,6 +264,39 @@
         out[sl] = r; break;
       }
     }
+    return groupParts(out);
+  }
+
+  // "Jasná sever" -> "Jasná", "Donovaly - Záhradište" -> "Donovaly"; null if the name has no parts
+  const PART_SUFFIX = /^(.+?)\s+(sever|juh|north|south|východ|západ)$/i;
+  function partBase(name) {
+    const n = clean(name), m = n.match(PART_SUFFIX);
+    if (m) return m[1];
+    return n.includes(" - ") ? n.split(" - ")[0].trim() : null;
+  }
+  // Holidayinfo lists some resorts in parts (Jasná sever / juh, Donovaly - Záhradište / Nová hoľa, Vrátna - …):
+  // parts with the same base name become one resort, open if any part is, lifts added up, page of the first part
+  function groupParts(resorts) {
+    const groups = new Map();
+    for (const r of Object.values(resorts)) {
+      const base = partBase(r.name), key = base && norm(base).length >= 4 ? norm(base) : "#" + r.slug;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
+    const out = {};
+    for (const parts of groups.values()) {
+      if (parts.length === 1) { out[parts[0].slug] = parts[0]; continue; }
+      const first = parts[0], base = partBase(first.name);
+      const names = parts.map(p => clean(p.name).slice(base.length).replace(/^[\s-]+/, "") || p.name);
+      const g = newResort({ slug: first.slug, name: `${base} (${names.join(", ")})`, url: first.url, source: first.source,
+                            refs: { ...first.refs }, aliases: [norm(base), ...parts.map(p => norm(p.name)), ...parts.map(p => norm(p.slug))] });
+      const st = new Set(parts.map(p => p.status));
+      g.status = st.has("open") ? "open" : (st.size === 1 && st.has("closed")) ? "closed" : "unknown";
+      const known = parts.filter(p => p.lifts_total != null);
+      if (known.length) { g.lifts_open = known.reduce((a, p) => a + (p.lifts_open || 0), 0); g.lifts_total = known.reduce((a, p) => a + p.lifts_total, 0); }
+      g.warnings = [...new Set(parts.flatMap(p => (p.status === "open" || g.status !== "open") ? p.warnings : []))].sort();
+      out[g.slug] = g;
+    }
     return out;
   }
 
@@ -301,6 +334,7 @@
         let hit = -1;
         for (let i = 0; i < merged.length; i++) {
           const m = merged[i];
+          if (m.source.split("+").includes(srcName)) continue;      // a source never lists the same resort twice
           if ([...rk].some(k => keys[i].has(k)) ||
               (r.lat != null && m.lat != null && haversine([r.lat, r.lon], [m.lat, m.lon]) < 3)) { hit = i; break; }
         }
@@ -310,13 +344,16 @@
         m.source = `${m.source}+${srcName}`;
         if (m.status === "unknown" && r.status !== "unknown") STATUS_FIELDS.forEach(f => { m[f] = r[f]; });
         else STATUS_FIELDS.forEach(f => { if (m[f] == null && r[f] != null) m[f] = r[f]; });
-        if (r.lat != null && (m.lat == null || (m.coord_source !== "source" && r.coord_source === "source"))) {
+        // positions: checked by hand ("known") > the source's own > looked up by name/address
+        const rank = c => ({ known: 3, source: 2 })[c] || 1;
+        if (r.lat != null && (m.lat == null || rank(r.coord_source) > rank(m.coord_source))) {
           m.lat = r.lat; m.lon = r.lon; m.coord_source = r.coord_source;
         }
-        m.warnings.push(...r.warnings);
+        m.warnings.push(...r.warnings.filter(w => !m.warnings.includes(w)));
         for (const [k, v] of Object.entries(r.refs || {})) if (!(k in m.refs)) m.refs[k] = v;
       }
     }
+    for (const m of merged) if (m.lat != null) m.warnings = m.warnings.filter(w => !w.startsWith("no coordinates"));
     return merged;
   }
 
@@ -334,10 +371,30 @@
     return hits.length ? [+hits[0].lat, +hits[0].lon] : null;
   }
 
+  // Resorts whose position the lookup gets wrong or can't find (checked by hand); matched after norm()
+  const KNOWN = [
+    [["SKI PARK Kubínska hoľa", "ski-park-kubinska-hola", "Kubínska hoľa"], [49.25037, 19.26583]],
+    [["Donovaly", "Donovaly - Záhradište", "Donovaly - Nová hoľa", "donovaly-zahradiste", "donovaly-nova-hola"], [48.87630, 19.22668]],
+    [["Roháče - Spálená dolina", "rohace-spalena-dolina"], [49.23737, 19.71461]],
+    [["Areál PODBREZINY", "ski-sun-podbreziny", "Podbreziny"], [49.08895, 19.64928]],
+    [["Ski centrum Strednica - Ždiar", "skicentrum-strednica-zdiar", "Strednica"], [49.27362, 20.22853]],
+    [["Ski Monkova dolina - Ždiar", "monkova-dolina-zdiar", "Monkova dolina"], [49.26838, 20.24754]],
+    [["SNOWPARADISE Veľká Rača", "snowparadise-velka-raca", "Veľká Rača"], [49.41525, 18.92102]],
+    [["Ranč Regetovka SKI", "ranc-regetovka-ski", "Regetovka"], [49.41968, 21.27331]],
+  ];
+  const KNOWN_COORDS = new Map(KNOWN.flatMap(([names, ll]) => names.map(n => [norm(n), ll])));
+  function knownCoords(r) {
+    for (const k of [norm(r.name), norm(r.slug), ...(r.aliases || [])]) if (KNOWN_COORDS.has(k)) return KNOWN_COORDS.get(k);
+    const base = partBase(r.name);
+    return base ? KNOWN_COORDS.get(norm(base)) || null : null;
+  }
+
   async function resolveCoords(resorts, log) {
     const coords = ls.get("coords", {});
     let changed = false;
     for (const r of resorts) {
+      const k = knownCoords(r);
+      if (k) { [r.lat, r.lon] = k; r.coord_source = "known"; r.warnings = r.warnings.filter(w => !w.startsWith("no coordinates")); continue; }
       if (r.lat != null) continue;
       if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
       log(`  locating ${r.name} …`);
@@ -604,7 +661,7 @@
     if (refs.holidayinfo && pageSources()) {
       out.links.holidayinfo = `${HI_BASE}/${refs.holidayinfo}`;
       try {
-        const hiHtml = await getText(`${HI_BASE}/en/${refs.holidayinfo}`);
+        const hiHtml = await getText(`${HI_BASE}/sk/${refs.holidayinfo}`);   // the English page keeps old price tables
         const flat = clean(pageText(hiHtml));
         if (!out.website) { const m = flat.match(/Web:\s*(\S+)/); if (m) { const w = m[1].replace(/[.,]$/, ""); out.website = /^http/.test(w) ? w : "https://" + w; } }
         const title = flat.match(/skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}\/\d{2,4})/);
@@ -616,10 +673,11 @@
           if (/dynamick|dynamic pric/i.test(flat)) note = (note ? note + " " : "") + "Dynamic pricing: the price depends on the day, often cheaper online.";
           out.prices = { source: "holidayinfo", url: out.links.holidayinfo, currency: "€", season_label: h || t || null, note, day, season };
         }
-        const sn = flat.match(/Snow:\s*(\d+)\s*cm(?:,\s*([A-Za-z ]{3,20}))?/);
+        const sn = flat.match(/(?:Snow|Sneh|Snehu|Výška snehu):\s*(\d+)\s*cm(?:,\s*([^\d,]{3,20}?))?(?=\s+\S|$)/);
         if (sn) { out.extra.snow_cm = +sn[1]; out.extra.condition = out.extra.condition || (sn[2] || "").trim() || null; }
         const wd = new Date().toLocaleDateString("en-GB", { weekday: "long" });
-        const hrs = flat.match(new RegExp(wd + ":\\s*(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2})(?:\\s+(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2}))?"));
+        const wdSk = ["Nedeľa", "Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota"][new Date().getDay()];
+        const hrs = flat.match(new RegExp(`(?:${wd}|${wdSk})` + ":\\s*(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2})(?:\\s+(\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2}))?"));
         if (hrs) out.extra.hours_today = [hrs[1], hrs[2]].filter(Boolean).map(x => x.replace(/\s/g, "")).join(" and ");
       } catch (e) { out.extra.error = `Holidayinfo: ${e.message}`; }
     }
@@ -675,7 +733,7 @@
     details(refs) { return details(refs || {}); },
     setWebOnly(v) { webOnly = !!v; },
     get webOnly() { return webOnly; },
-    _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni },
+    _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
     // exposed for testing
     _parseStatusText: parseStatusText, _mergeSources: mergeSources, _norm: norm,
   };
