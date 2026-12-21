@@ -426,6 +426,16 @@
   .dmini .leaflet-control-attribution { font-size: 9px; }
   .car.small svg { transform: scale(.8); transform-origin: 50% 80%; }
   .dact { display: flex; gap: 8px; margin-top: 12px; }
+  button.dmore { color: var(--ink); }
+  button.dmore[aria-expanded="true"] { background: var(--inset); border-color: var(--ice); }
+  .moremenu { margin-top: 8px; border: 1px solid var(--card-line); border-radius: var(--r-hold); overflow: hidden; background: var(--card); }
+  .moremenu a { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; padding: 10px 14px;
+                text-decoration: none; color: var(--ink); border-top: 1px solid var(--card-line); }
+  .moremenu a:first-child { border-top: 0; }
+  .moremenu a:hover, .moremenu a:active { background: var(--inset); }
+  .moremenu b { font-size: 14px; }
+  .moremenu span { grid-row: 2; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .moremenu i { grid-row: 1 / 3; grid-column: 2; align-self: center; font-style: normal; color: var(--ice); font-weight: 800; }
   .dact button { flex: 1; justify-content: center; height: 46px; font-size: 14.5px; display: inline-flex; align-items: center; gap: 8px; }
   button.nav { background: linear-gradient(180deg, #34b37a, #1f8a57); border-color: #1f8a57; color: #fff;
                box-shadow: 0 2px 8px rgba(31, 138, 87, .35); }
@@ -492,6 +502,9 @@
     #scrim { display: block; }
     #scrim[hidden] { display: none; }
     button.dmap { display: inline-flex; }
+    .dact { flex-wrap: wrap; }
+    .dact button { white-space: nowrap; }
+    button.dmore { flex-basis: 100%; height: 42px; }
     .skier { left: 76%; }
     .flag .long { display: none; } .flag .short { display: inline; }
     .day .sn { font-size: 10px; letter-spacing: -.2px; }
@@ -1416,12 +1429,14 @@ function openDetail(i) {
     <div id="dInfo" class="dinfo"><div class="fcskel" style="height:62px"></div></div>
     <div id="dNow" class="now"><span>Loading weather at the resort…</span></div>
     <div id="dFc"><div class="fcskel"></div></div>
-    ${r.lat != null ? `<div class="dact">
-      <button class="nav" data-nav="${i}">${NAV_ICON(18)}${NATIVE ? "Navigate" : "Directions"}</button>
+    <div class="dact">
+      ${r.lat != null ? `<button class="nav" data-nav="${i}">${NAV_ICON(18)}${NATIVE ? "Navigate" : "Directions"}</button>
       ${!mapOpen() ? `<button class="dmap" id="dMap">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
-        Route on map</button>` : ""}
-    </div>` : ""}
+        Route on map</button>` : ""}` : ""}
+      <button class="dmore" id="dMore" aria-expanded="false" aria-controls="dMoreMenu">${WEB_ICON(17)}More info</button>
+    </div>
+    <div class="moremenu" id="dMoreMenu" hidden></div>
     <div class="dlinks">
       <span>Status: ${esc(r.source.replace(/\+/g, " + "))}${updated ? " · " + updated : ""}</span>
     </div>
@@ -1446,6 +1461,7 @@ function openDetail(i) {
   });
   if (withMap) { $("dMini").addEventListener("click", () => { closeDetail(); openMap(i); }); showMiniMap(i); }
   $("dMap")?.addEventListener("click", () => { closeDetail(); openMap(i); });
+  $("dMore")?.addEventListener("click", () => toggleMore(i));
   lockScroll();
   loadDetails(i);
   if (r.lat == null) { $("dNow").innerHTML = "<span>No coordinates for this resort, so no weather.</span>"; $("dFc").innerHTML = ""; return; }
@@ -1510,6 +1526,29 @@ async function loadDetails(i) {
     return `<span class="dif ${cls}" title="${esc(k)}"><i></i>${o.open != null ? `${o.open}/` : ""}${o.total ?? "?"}</span>`;
   }).join("") : "";
   box.innerHTML = priceHtml + (facts || diff ? `<div class="facts">${facts}${diff ? `<span class="difs">${diff}</span>` : ""}</div>` : "");
+}
+
+// "More info": the resort's own website and its page at every source that reports it
+function moreLinks(r) {
+  const refs = r.refs || {}, links = [];
+  const own = siteOf(r);
+  if (own) links.push([own, "Resort website", own.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")]);
+  if (refs["snezni-telefon"]) links.push([`https://www.snezni-telefon.si/${refs["snezni-telefon"]}`, "Snežni telefon", "status, prices, cameras"]);
+  if (refs.holidayinfo) links.push([`https://www.holidayinfo.sk/${refs.holidayinfo}`, "Holidayinfo.sk", "status, prices, cameras"]);
+  if (refs.liftradar) links.push([`https://liftradar.eu/resort.html?r=${refs.liftradar}`, "LiftRadar", "lifts, slopes, snow"]);
+  if (!links.length && r.url) links.push([r.url, "Resort page", r.url.replace(/^https?:\/\/(www\.)?/, "")]);
+  return links;
+}
+function toggleMore(i, force) {
+  const btn = $("dMore"), menu = $("dMoreMenu");
+  if (!btn || !menu) return;
+  const open = force ?? menu.hidden;
+  if (open) {
+    menu.innerHTML = moreLinks(state.data.resorts[i]).map(([url, title, sub]) =>
+      `<a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(title)}</b><span>${esc(sub)}</span><i aria-hidden="true">↗</i></a>`).join("");
+  }
+  menu.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+  if (open) menu.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
 }
 
 function fillDetailRoute(i, d) {

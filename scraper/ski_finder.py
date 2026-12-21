@@ -156,6 +156,8 @@ def fetch(url: str) -> str:
     def load():
         r = SESSION.get(url, timeout=20)
         r.raise_for_status()
+        if "charset" not in r.headers.get("content-type", "").lower():
+            r.encoding = "utf-8"            # requests would guess Latin-1 and garble č, š, ž
         return r.text
     return _cached(url, load)
 
@@ -246,15 +248,21 @@ def find_block(anchor, own_slug: str, all_slugs: set[str]):
 ST_NOT_RESORTS = {"novice", "smucisca", "dogodki", "o-nas", "piskotki", "kamere", "kontakt", "assets", "iskanje"}
 
 
+ST_LABELS = {"danes", "jutri", "naprave", "proge", "aktivnosti", "ostalo", "nočna smuka", "nocna smuka",
+             "nadm. višina", "snežna odeja", "ne obratuje", "obratuje", "zaprto", "description", "logo"}
+
+
 def st_name(anchor, slug: str) -> str:
-    """Resort name from the card: the logo's alt text ("Rogla logo"), a heading, or the link text."""
-    img = anchor.find("img", alt=True)
-    if img and img["alt"].strip():
+    """Resort name from the card: the logo's alt text when it reads "<name> logo", else the first text
+    on the card that isn't a label or a number (the name comes before "Danes")."""
+    img = anchor.find("img", alt=re.compile(r"\S\s+logo\s*$", re.I))
+    if img:
         return re.sub(r"\s*logo\s*$", "", img["alt"].strip(), flags=re.I)
-    h = anchor.find(re.compile("^h[1-6]$"))
-    text = clean((h or anchor).get_text(" "))
-    if 2 < len(text) < 40 and not re.search(r"\d", text):
-        return text
+    for text in anchor.stripped_strings:
+        t = clean(text)
+        if t.lower() in ST_LABELS or t.lower().endswith(" logo") or re.search(r"\d", t) or not 2 < len(t) < 40:
+            continue
+        return t
     return KNOWN_SLUGS.get(slug, slug.replace("-", " ").title())
 
 
@@ -502,14 +510,15 @@ def resolve_coords(resorts: dict[str, Resort], cache: dict) -> None:
         print(f"  locating {r.name} ...")
         address = scrape_resort_page(r) if "snezni-telefon" in r.refs else None
         found, source = None, None
-        tries = ((f"{r.name}, Slovakia", "name"), (f"{r.name} lyžiarske stredisko", "name"), (r.name, "name")) \
-            if "holidayinfo" in r.refs and "snezni-telefon" not in r.refs else \
+        slovak = "holidayinfo" in r.refs and "snezni-telefon" not in r.refs
+        tries = ((f"{r.name}, Slovakia", "name"), (f"{r.name} lyžiarske stredisko", "name"), (r.name, "name")) if slovak else \
             ((address, "address"), (f"{r.name} smučišče", "name"), (r.name, "name"))
+        countries = "sk" if slovak else "si,at,hr,it,ba"     # Snežni telefon covers Slovenia and its neighbours
         for q, src in tries:
             if not q:
                 continue
             try:
-                found = geocode(q)
+                found = geocode(q, countries)
             except requests.RequestException as e:
                 r.warnings.append(f"geocoding failed: {e}")
                 break
@@ -734,8 +743,14 @@ def find_resorts(home: tuple[float, float], radius: float = 250, countries: set[
 def _num(x: str | None) -> float | None:
     if not x:
         return None
+    # "49,00 €", "1.250,00 €", "35", "12.5"
+    m = re.search(r"\d{1,3}(?:[ .]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?", str(x).replace("\xa0", " "))
+    if not m:
+        return None
+    t = m.group(0)
+    t = t.replace(" ", "").replace(".", "").replace(",", ".") if re.search(r"[ .]\d{3}", t) else t.replace(",", ".")
     try:
-        return float(x.replace(" ", "").replace(",", "."))
+        return float(t)
     except ValueError:
         return None
 
@@ -775,6 +790,28 @@ def st_prices(text: str) -> dict:
         key = "day" if "dnevn" in c else "season" if "sezon" in c else None
         if key and key not in out and i < len(adults):
             out[key] = {"adult": adults[i], "child": kids[i] if i < len(kids) else None}
+    return out
+
+
+def st_prices_html(soup) -> dict:
+    """Price list by its markup: <span class="day-ticket-price"> and "season-ticket-price", inside
+    lines that start with "Odrasli:" (adults) or "Otroci:" (children)."""
+    out = {}
+    for key, cls in (("day", "day-ticket-price"), ("season", "season-ticket-price")):
+        adult = child = None
+        for sp in soup.find_all(class_=cls):
+            who = clean((sp.parent or sp).get_text(" ")).lower()
+            v = _num(sp.get_text())
+            if v is None:
+                continue
+            if who.startswith("otroci") and child is None:
+                child = v
+            elif who.startswith("odrasli") and adult is None:
+                adult = v
+            elif adult is None:
+                adult = v
+        if adult is not None:
+            out[key] = {"adult": adult, "child": child}
     return out
 
 
@@ -827,7 +864,7 @@ def resort_details(refs: dict) -> dict:
         try:
             soup = BeautifulSoup(fetch(url), "html.parser")
             text = soup.get_text("\n", strip=True)
-            tickets = st_prices(text)
+            tickets = st_prices_html(soup) or st_prices(text)
             if tickets.get("day") or tickets.get("season"):
                 out["prices"] = {"source": "snezni-telefon", "url": url, "currency": "€", "season_label": None, "note": None,
                                  "day": tickets.get("day"), "season": tickets.get("season")}

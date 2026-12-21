@@ -166,11 +166,18 @@
   }
 
   const ST_NOT_RESORTS = new Set(["novice", "smucisca", "dogodki", "o-nas", "piskotki", "kamere", "kontakt", "assets", "iskanje"]);
-  function stName(a, slug) {          // logo alt text ("Rogla logo"), a heading, or the link text
-    const img = a.querySelector("img[alt]");
-    if (img && img.getAttribute("alt").trim()) return img.getAttribute("alt").trim().replace(/\s*logo\s*$/i, "");
-    const text = clean((a.querySelector("h1,h2,h3,h4,h5,h6") || a).textContent);
-    if (text.length > 2 && text.length < 40 && !/\d/.test(text)) return text;
+  const ST_LABELS = new Set(["danes", "jutri", "naprave", "proge", "aktivnosti", "ostalo", "nočna smuka", "nocna smuka",
+                             "nadm. višina", "snežna odeja", "ne obratuje", "obratuje", "zaprto", "description", "logo"]);
+  // the logo's alt text when it reads "<name> logo", else the first text on the card that isn't a label or a number
+  function stName(a, slug) {
+    const img = [...a.querySelectorAll("img[alt]")].find(i => /\S\s+logo\s*$/i.test(i.getAttribute("alt")));
+    if (img) return img.getAttribute("alt").trim().replace(/\s*logo\s*$/i, "");
+    const walker = a.ownerDocument.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = clean(n.textContent), low = t.toLowerCase();
+      if (!t || ST_LABELS.has(low) || low.endsWith(" logo") || /\d/.test(t) || t.length <= 2 || t.length >= 40) continue;
+      return t;
+    }
     return KNOWN_SLUGS[slug] || slug.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   }
 
@@ -339,9 +346,10 @@
       let found = null, source = null;
       const tries = slovak ? [[`${r.name}, Slovakia`, "name"], [`${r.name} lyžiarske stredisko`, "name"], [r.name, "name"]]
                            : [[address, "address"], [`${r.name} smučišče`, "name"], [r.name, "name"]];
+      const countries = slovak ? "sk" : "si,at,hr,it,ba";      // Snežni telefon covers Slovenia and its neighbours
       for (const [q, src] of tries) {
         if (!q) continue;
-        try { found = await geocode(q); } catch (e) { r.warnings.push(`geocoding failed: ${e.message}`); break; }
+        try { found = await geocode(q, countries); } catch (e) { r.warnings.push(`geocoding failed: ${e.message}`); break; }
         if (found) { source = `${src}: ${q}`; break; }
       }
       if (found) {
@@ -415,7 +423,14 @@
   }
 
   // ------------------------------------------------------------------ details for one resort
-  const num = x => { if (!x) return null; const v = parseFloat(String(x).replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? null : v; };
+  // "49,00 €", "1.250,00 €", "35", "12.5"
+  const num = x => {
+    if (!x) return null;
+    const m = String(x).replace(/\u00a0/g, " ").match(/\d{1,3}(?:[ .]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?/);
+    if (!m) return null;
+    const t = /[ .]\d{3}/.test(m[0]) ? m[0].replace(/[ .]/g, "").replace(",", ".") : m[0].replace(",", ".");
+    const v = parseFloat(t); return isNaN(v) ? null : v;
+  };
   const SOCIAL = /facebook|instagram|youtube|twitter|x\.com|tiktok|whatsupcams|arso|accuweather|weather\.com|google|snezni-telefon|holidayinfo|liftradar|apple\.com/i;
   function officialSite(doc) {
     for (const a of doc.querySelectorAll("a[href]")) {
@@ -426,6 +441,22 @@
   }
   // Snežni telefon price list, laid out in columns ("Dnevna karta", "Sezonska karta", "Odrasli: 49 €",
   // "Odrasli: 689 €", "Otroci: 31 €", ...) or card by card: the n-th card goes with the n-th prices
+  // the price list by its markup: <span class="day-ticket-price"> / "season-ticket-price" in "Odrasli:" / "Otroci:" lines
+  function stPricesHtml(doc) {
+    const out = {};
+    for (const [key, cls] of [["day", "day-ticket-price"], ["season", "season-ticket-price"]]) {
+      let adult = null, child = null;
+      for (const sp of doc.querySelectorAll("." + cls)) {
+        const who = clean((sp.parentElement || sp).textContent).toLowerCase(), v = num(sp.textContent);
+        if (v == null) continue;
+        if (who.startsWith("otroci") && child == null) child = v;
+        else if (who.startsWith("odrasli") && adult == null) adult = v;
+        else if (adult == null) adult = v;
+      }
+      if (adult != null) out[key] = { adult, child };
+    }
+    return Object.keys(out).length ? out : null;
+  }
   function stPrices(text) {
     const low = text.toLowerCase();
     if (!low.includes("cenik")) return {};
@@ -493,7 +524,7 @@
       out.links["snezni-telefon"] = url;
       try {
         const html = await getText(url), text = pageText(html), low = text.toLowerCase();
-        const t = stPrices(text);
+        const t = stPricesHtml(new DOMParser().parseFromString(html, "text/html")) || stPrices(text);
         if (t.day || t.season) out.prices = { source: "snezni-telefon", url, currency: "€", season_label: null, note: null,
           day: t.day || null, season: t.season || null };
         out.website = out.website || officialSite(new DOMParser().parseFromString(html, "text/html"));

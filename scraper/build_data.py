@@ -12,10 +12,13 @@ import ski_finder as sf
 out_file = Path(sys.argv[1] if len(sys.argv) > 1 else "site/data/live.json")
 DETAILS_FILE = Path(__file__).with_name("details.json")
 DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this (so once a day)
-DETAILS_VERSION = 2                     # raise when the price parsing changes, to read everything again now
+DETAILS_VERSION = 3                     # raise when the price parsing changes, to read everything again now
+COORDS_VERSION = 3                      # raise to look up every resort's position again
 found: dict[str, list] = {}
 out_file.parent.mkdir(parents=True, exist_ok=True)
 cache = sf.load_json(sf.CACHE_FILE, {})
+if cache.get("coords_version") != COORDS_VERSION:     # earlier lookups placed some resorts in the wrong country
+    cache["coords"], cache["coords_version"] = {}, COORDS_VERSION
 data = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sources": {}, "errors": {}}
 
 def describe_page(url: str) -> None:
@@ -67,17 +70,19 @@ sf.save_json(sf.CACHE_FILE, cache)
 
 # prices and websites: once a day, one page per second
 details = sf.load_json(DETAILS_FILE, {"updated": 0, "resorts": {}})
+# every resort gets an entry (also without prices), so new resorts are read on the next run, not tomorrow
 stale = time.time() - details.get("updated", 0) > DETAILS_MAX_AGE or details.get("version") != DETAILS_VERSION
-if stale and found:
+if stale:
     details["resorts"] = {}
-    print("refreshing prices and websites ...")
-    for source, slugs in found.items():
-        for slug in slugs:
-            d = sf.resort_details({source: slug})
-            if d.get("prices") or d.get("website"):
-                details["resorts"][f"{source}:{slug}"] = {"prices": d.get("prices"), "website": d.get("website")}
-            time.sleep(1)
-    details["updated"], details["version"] = time.time(), DETAILS_VERSION
+todo = [(src, slug) for src, slugs in found.items() for slug in slugs if f"{src}:{slug}" not in details["resorts"]]
+if todo:
+    print(f"reading prices and websites for {len(todo)} resorts ...")
+    for source, slug in todo:
+        d = sf.resort_details({source: slug})
+        details["resorts"][f"{source}:{slug}"] = {"prices": d.get("prices"), "website": d.get("website")}
+        time.sleep(1)
+    if stale:
+        details["updated"], details["version"] = time.time(), DETAILS_VERSION
     sf.save_json(DETAILS_FILE, details)
     print(f"  {sum(1 for v in details['resorts'].values() if v.get('prices'))} resorts with prices")
 (out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
