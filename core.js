@@ -60,6 +60,10 @@
 
   // ------------------------------------------------------------------ http with short cache
   const mem = new Map();
+  // Custom headers make a browser ask the server for permission first (an extra round trip per request),
+  // so they are only sent from the app, where requests go out natively.
+  const NATIVE_HTTP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const hdrs = (extra = {}) => NATIVE_HTTP ? { "User-Agent": UA, ...extra } : {};
   async function cached(key, loader, ttl = SOURCE_TTL) {
     const hit = mem.get(key);
     if (hit && Date.now() - hit.t < ttl) return hit.v;
@@ -69,7 +73,7 @@
   }
   async function getText(url) {
     return cached(url, async () => {
-      const r = await fetch(url, { headers: { "User-Agent": UA, "Accept-Language": "sl,en;q=0.8" } });
+      const r = await fetch(url, { headers: hdrs({ "Accept-Language": "sl,en;q=0.8" }) });
       if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
       return r.text();
     });
@@ -81,7 +85,7 @@
   }
   async function getJson(url, ttl) {
     return cached(url, async () => {
-      const r = await fetch(url, { headers: { "User-Agent": UA } });
+      const r = await fetch(url, { headers: hdrs() });
       if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
       return r.json();
     }, ttl);
@@ -365,7 +369,7 @@
     lastGeocode = Date.now();
     const qs = new URLSearchParams({ q, format: "json", limit: 1 });
     if (countries) qs.set("countrycodes", countries);
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?${qs}`, { headers: { "User-Agent": UA } });
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?${qs}`, { headers: hdrs() });
     if (!r.ok) throw new Error(`nominatim ${r.status}`);
     const hits = await r.json();
     return hits.length ? [+hits[0].lat, +hits[0].lon] : null;
@@ -390,13 +394,16 @@
   }
 
   async function resolveCoords(resorts, log) {
-    const coords = ls.get("coords", {});
+    const coords = ls.get("coords", {}), misses = ls.get("coordMisses", {});
     let changed = false;
     for (const r of resorts) {
       const k = knownCoords(r);
       if (k) { [r.lat, r.lon] = k; r.coord_source = "known"; r.warnings = r.warnings.filter(w => !w.startsWith("no coordinates")); continue; }
       if (r.lat != null) continue;
       if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
+      // the website gets positions from the scheduled job; looking up here costs ~1 s per try on every visit
+      if (!pageSources()) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }
+      if (misses[r.slug] && Date.now() - misses[r.slug] < 7 * 864e5) { r.warnings.push("no coordinates found"); continue; }
       log(`  locating ${r.name} …`);
       const slovak = r.refs.holidayinfo && !r.refs["snezni-telefon"];
       const address = slovak || !pageSources() ? null : await sneznAddress(r);
@@ -412,9 +419,9 @@
       if (found) {
         [r.lat, r.lon] = found; r.coord_source = source;
         coords[r.slug] = { lat: found[0], lon: found[1], source }; changed = true;
-      } else r.warnings.push("no coordinates found");
+      } else { r.warnings.push("no coordinates found"); misses[r.slug] = Date.now(); changed = true; }
     }
-    if (changed) ls.set("coords", coords);
+    if (changed) { ls.set("coords", coords); ls.set("coordMisses", misses); }
   }
 
   async function driveTimes(home, rows) {
@@ -422,18 +429,30 @@
     for (const r of pts.slice(90)) { r.drive_km = +haversine(home, [r.lat, r.lon]).toFixed(1); r.warnings.push("straight-line distance, not driving"); }
     pts = pts.slice(0, 90);
     if (!pts.length) return;
-    const coords = [`${home[1]},${home[0]}`, ...pts.map(r => `${r.lon},${r.lat}`)].join(";");
+    // remembered for 12 h per starting point (rounded to ~1 km) and resort, so a repeat search needs no request
+    const memo = ls.get("drive", {}), now = Date.now(), from = `${home[0].toFixed(2)},${home[1].toFixed(2)}`;
+    const keyOf = p => `${from}|${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+    const todo = [];
+    for (const p of pts) {
+      const m = memo[keyOf(p)];
+      if (m && now - m.t < 12 * 3600e3) { p.drive_min = m.min; p.drive_km = m.km; } else todo.push(p);
+    }
+    if (!todo.length) return;
+    const coords = [`${home[1]},${home[0]}`, ...todo.map(r => `${r.lon},${r.lat}`)].join(";");
     try {
-      const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=duration,distance`, { headers: { "User-Agent": UA } });
+      const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=duration,distance`, { headers: hdrs() });
       if (!r.ok) throw new Error(`osrm ${r.status}`);
       const d = await r.json();
-      pts.forEach((p, i) => {
+      todo.forEach((p, i) => {
         const s = d.durations[0][i + 1], k = d.distances[0][i + 1];
         p.drive_min = s != null ? Math.round(s / 60) : null;
         p.drive_km = k != null ? +(k / 1000).toFixed(1) : null;
+        if (s != null) memo[keyOf(p)] = { min: p.drive_min, km: p.drive_km, t: now };
       });
+      for (const k of Object.keys(memo)) if (now - memo[k].t > 12 * 3600e3) delete memo[k];   // keep it small
+      ls.set("drive", memo);
     } catch (e) {
-      for (const p of pts) { p.drive_km = +haversine(home, [p.lat, p.lon]).toFixed(1); p.warnings.push("straight-line distance, not driving"); }
+      for (const p of todo) { p.drive_km = +haversine(home, [p.lat, p.lon]).toFixed(1); p.warnings.push("straight-line distance, not driving"); }
     }
   }
 
@@ -459,18 +478,21 @@
                                    : pageSources() ? fetchHolidayinfo() : snapshot("holidayinfo")],
       ["liftradar", () => fetchLiftradar(home, radius, countries)],
     ];
-    const collected = [];
-    for (const [name, fn] of sources) {
+    const t0 = performance.now(), took = {};
+    const step = async (name, fn) => { const t = performance.now(); try { return await fn(); } finally { took[name] = Math.round(performance.now() - t); } };
+    // all sources at the same time (in the order of priority for merging)
+    const collected = await Promise.all(sources.map(async ([name, fn]) => {
       let items = {};
-      try { items = await fn(); } catch (e) { log(`! ${name} failed: ${e.message}`); }
+      try { items = await step(name, fn); } catch (e) { log(`! ${name} failed: ${e.message}`); }
       log(`  ${name}: ${Object.keys(items).length} resorts`);
-      collected.push([name, items]);
-    }
+      return [name, items];
+    }));
     const merged = mergeSources(collected);
-    await resolveCoords(merged, log);
+    await step("positions", () => resolveCoords(merged, log));
     let rows = merged.filter(r => r.lat == null || haversine(home, [r.lat, r.lon]) <= radius);
     if (!includeClosed) rows = rows.filter(r => r.status === "open");
-    await driveTimes(home, rows);
+    await step("drive times", () => driveTimes(home, rows));
+    console.info("Ski Finder search took", Math.round(performance.now() - t0), "ms:", took);
     if (maxMin) rows = rows.filter(r => r.drive_min != null && r.drive_min <= maxMin);
     rows.sort((a, b) =>
       (includeClosed ? (reallyOpen(a) ? 0 : 1) - (reallyOpen(b) ? 0 : 1) : 0) ||
