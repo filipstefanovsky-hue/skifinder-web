@@ -482,6 +482,13 @@
   /* ---------------- map animations ---------------- */
   .radius-ring { animation: march 2.4s linear infinite; }
   @keyframes march { to { stroke-dashoffset: -32; } }
+  .rhandle { cursor: grab; }
+  .rhandle.dragging { cursor: grabbing; }
+  .rhandle .rlabel { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px 6px 8px; cursor: inherit; touch-action: none;
+                     box-shadow: 0 2px 8px rgba(15, 50, 90, .25); }
+  .rhandle.dragging .rlabel { transform: translate(-50%, -50%) scale(1.12); box-shadow: 0 6px 18px rgba(15, 50, 90, .35); }
+  .rlabel .grip { width: 8px; height: 12px; flex: none; background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 4px 4px; opacity: .55; }
+  .rlabel b { font-weight: 700; }
   .rlabel { background: var(--card); color: var(--deep); font: 700 13px/1 var(--sign); letter-spacing: .3px; padding: 4px 9px;
             border-radius: 999px; box-shadow: 0 2px 8px rgba(15, 76, 138, .25); border: 2px solid var(--deep);
             white-space: nowrap; transform: translate(-50%, -50%); display: inline-block; }
@@ -561,6 +568,8 @@
                 border-radius: var(--r-float) var(--r-float) 0 0; border-width: 1px 0 0;
                 padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
     .panel .shead { top: -8px; margin: 0 -16px 4px; padding: 6px 16px 8px; }
+    .rhandle .rlabel { padding: 10px 15px 10px 11px; font-size: 16px; gap: 7px; }    /* big enough for a thumb */
+    .rlabel .grip { width: 10px; height: 16px; }
     #settings::before, .panel::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px; background: var(--card-line); margin: 0 auto 8px; }
     html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
     #detail, #settings, .panel { overscroll-behavior: contain; }
@@ -1210,9 +1219,36 @@ function drawRadius(radiusKm) {
   const halo = L.circle(state.home, { radius: m, color: "#ffffff", weight: 7, opacity: .9, fill: false, interactive: false });
   const ring = L.circle(state.home, { radius: m, color: state.trip ? "#c8320f" : "#0f4c8a", weight: 3, dashArray: "10 6", className: "radius-ring",
                                       fillColor: state.trip ? "#ff7a3c" : "#5fb1ec", fillOpacity: state.trip ? .14 : .1, interactive: false });
-  const top = [state.home[0] + radiusKm / 111.32, state.home[1]];
-  const label = L.marker(top, { interactive: false, zIndexOffset: 1800,
-    icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<span class="rlabel">${radiusKm} km</span>` }) });
+  const topOf = km => [state.home[0] + km / 111.32, state.home[1]];
+  // the label is a handle: drag it in or out to change how far to look, the search runs again on release
+  const label = L.marker(topOf(radiusKm), { draggable: true, autoPan: true, zIndexOffset: 1800, keyboard: false,
+    title: "Drag to look closer or further",
+    icon: L.divIcon({ className: "rhandle", iconSize: [0, 0], html: `<span class="rlabel"><i class="grip" aria-hidden="true"></i><b>${radiusKm}</b> km</span>` }) });
+  const maxKm = state.trip ? 150 : 600;
+  const snap = km => clamp(km < 30 ? Math.round(km / 5) * 5 : km < 150 ? Math.round(km / 10) * 10 : Math.round(km / 25) * 25, 5, maxKm);
+  let live = radiusKm;
+  label.on("dragstart", () => { label.getElement()?.classList.add("dragging"); map.closePopup(); });
+  label.on("drag", e => {
+    live = snap(kmBetween(state.home, [e.latlng.lat, e.latlng.lng]));
+    halo.setRadius(live * 1000); ring.setRadius(live * 1000);
+    const b = label.getElement()?.querySelector("b"); if (b) b.textContent = live;
+  });
+  label.on("dragend", () => {
+    label.getElement()?.classList.remove("dragging");
+    label.setLatLng(topOf(live));
+    if (live === radiusKm) return;
+    if (state.trip) { FX.tripKm = live; saveFx(); syncFilters(); }
+    else {
+      const sel = $("radius");
+      if (![...sel.options].some(o => +o.value === live)) {        // a radius the list doesn't have yet
+        const o = new Option(`${live} km`, String(live));
+        const after = [...sel.options].find(x => +x.value > live);
+        sel.add(o, after || null);
+      }
+      sel.value = String(live);
+    }
+    load();
+  });
   radiusLayer = L.layerGroup([halo, ring, label]).addTo(map);
   map.fitBounds(ring.getBounds(), { padding: [24, 24] });
 }
