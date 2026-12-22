@@ -60,10 +60,25 @@
       if (o.source && o.slug) pos[`${o.source}:${o.slug}`] = p;
       for (const n of [o.name, ...(o.aliases || [])]) if (n && norm(n).length >= 4) pos["n:" + norm(n)] ||= p;
     }
-    if (Object.keys(pos).length) { sitePos = pos; ls.set("sitePos", pos); }
+    if (Object.keys(pos).length) { sitePos = { ...ls.get("learnedPos", {}), ...pos }; ls.set("sitePos", pos); }
+  }
+  // Positions found during a normal search (e.g. Jasná placed by LiftRadar, which a short ski-trip radius never reaches),
+  // kept on the device under every page the resort is listed on.
+  function learnPositions(merged) {
+    const learned = ls.get("learnedPos", {});
+    let changed = false;
+    for (const m of merged) {
+      if (m.lat == null) continue;
+      const p = [m.lat, m.lon, m.coord_source || "learned"];
+      for (const [src, slug] of Object.entries(m.refs || {})) {
+        const k = `${src}:${slug}`, old = learned[k];
+        if (!old || old[0] !== p[0] || old[1] !== p[1]) { learned[k] = p; changed = true; }
+      }
+    }
+    if (changed) { ls.set("learnedPos", learned); sitePos = { ...learned, ...(sitePos || ls.get("sitePos", {})) }; }
   }
   function sitePosition(r) {
-    sitePos ||= ls.get("sitePos", {});
+    sitePos ||= { ...ls.get("learnedPos", {}), ...ls.get("sitePos", {}) };
     for (const [src, slug] of Object.entries(r.refs || {})) if (sitePos[`${src}:${slug}`]) return sitePos[`${src}:${slug}`];
     if (r.source && sitePos[`${r.source}:${r.slug}`]) return sitePos[`${r.source}:${r.slug}`];
     for (const n of [r.name, ...(r.aliases || [])]) if (n && sitePos["n:" + norm(n)]) return sitePos["n:" + norm(n)];
@@ -467,8 +482,10 @@
       const sp = sitePosition(r);
       if (sp) { [r.lat, r.lon, r.coord_source] = sp; r.warnings = r.warnings.filter(w => !w.startsWith("no coordinates")); continue; }
       if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
-      // the website gets positions from the scheduled job; looking up here costs ~1 s per try on every visit
-      if (webOnly) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }
+      // Data from the website: the scheduled job already looked these up and found nothing, so don't try again here;
+      // each try costs over a second (one lookup per second is allowed), which made the app's first load slow.
+      // Only a live read (ski trip in the app) still looks up resorts the job has never seen.
+      if (webOnly || !pageSources()) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }
       if (misses[r.slug] && Date.now() - misses[r.slug] < 7 * 864e5) { r.warnings.push("no coordinates found"); continue; }
       log(`  locating ${r.name} …`);
       const slovak = r.refs.holidayinfo && !r.refs["snezni-telefon"];
@@ -555,7 +572,10 @@
     }));
     const merged = mergeSources(collected);
     await step("positions", () => resolveCoords(merged, log));
-    let rows = merged.filter(r => r.lat == null || haversine(home, [r.lat, r.lon]) <= radius);
+    if (!pageSources()) learnPositions(merged);
+    // A resort with no known position can't be shown as "within X km": on a ski trip (short radius) leave it out,
+    // otherwise it may be anywhere in the country; the normal search keeps it with its "no coordinates" note.
+    let rows = merged.filter(r => r.lat == null ? !pageSources() : haversine(home, [r.lat, r.lon]) <= radius);
     if (!includeClosed) rows = rows.filter(r => r.status === "open");
     await step("drive times", () => driveTimes(home, rows));
     console.info("Ski Finder search took", Math.round(performance.now() - t0), "ms:", took);

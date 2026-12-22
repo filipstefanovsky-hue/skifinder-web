@@ -15,6 +15,7 @@ DETAILS_MAX_AGE = 20 * 3600            # read every resort page again after this
 DETAILS_VERSION = 7                     # raise when the price parsing changes, to read everything again now
 COORDS_VERSION = 4                      # raise to look up every resort's position again
 found: dict[str, list] = {}
+parsed: dict[str, dict] = {}
 out_file.parent.mkdir(parents=True, exist_ok=True)
 cache = sf.load_json(sf.CACHE_FILE, {})
 if cache.get("coords_version") != COORDS_VERSION:     # earlier lookups placed some resorts in the wrong country
@@ -56,6 +57,7 @@ for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holiday
         if not resorts:
             raise RuntimeError("no resorts parsed - the page layout may have changed")
         sf.resolve_coords(resorts, cache)
+        parsed[name] = resorts
         data["sources"][name] = [asdict(r) for r in resorts.values()]
         found[name] = list(resorts)
         print(f"{name}: {len(resorts)} resorts, {sum(r.really_open for r in resorts.values())} open")
@@ -65,6 +67,30 @@ for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holiday
         if name == "snezni-telefon":
             describe_page(sf.BASE + "/")
     time.sleep(1)
+
+# Resorts the lookup couldn't place (e.g. "Jasná (sever, juh)") often are on LiftRadar, which has exact positions:
+# take them from there, so the website file has them and ski trips (short radius, no LiftRadar that far) keep them.
+if any(r.lat is None for rs in parsed.values() for r in rs.values()):
+    try:
+        lr = sf.fetch_liftradar((47.5, 16.5), 2500)              # everything LiftRadar has in this part of Europe
+        import copy                                            # merging changes the resorts it's given: merge copies
+        merged = sf.merge_sources([*copy.deepcopy(list(parsed.items())), ("liftradar", lr)])
+        filled = 0
+        for m in merged.values():
+            if m.lat is None or "liftradar" not in m.source.split("+"):
+                continue
+            for src, slug in m.refs.items():
+                r = parsed.get(src, {}).get(slug)
+                if r is not None and r.lat is None:
+                    r.lat, r.lon, r.coord_source = m.lat, m.lon, "liftradar"
+                    r.warnings = [w for w in r.warnings if not w.startswith("no coordinates")]
+                    filled += 1
+        for name, resorts in parsed.items():
+            data["sources"][name] = [asdict(r) for r in resorts.values()]
+        print(f"positions from LiftRadar: {filled}; still without: "
+              f"{[r.name for rs in parsed.values() for r in rs.values() if r.lat is None]}")
+    except Exception as e:
+        print(f"! LiftRadar positions failed: {e}")
 
 sf.save_json(sf.CACHE_FILE, cache)
 
