@@ -295,6 +295,7 @@
   .fbar { display: flex; gap: 6px; align-items: center; overflow-x: auto; margin: -2px -12px 10px; padding: 2px 12px 4px; scrollbar-width: none; }
   .fbar::-webkit-scrollbar { display: none; }
   .fbar[hidden] { display: none; }
+  #tripBtn[hidden] { display: none !important; }
   .fbar button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
                    border: 1px solid var(--card-line); background: var(--card); color: var(--ink); font-weight: 800; font-size: 13px;
                    white-space: nowrap; box-shadow: var(--shadow); cursor: pointer; }
@@ -885,7 +886,11 @@ const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const ON_SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === "http:";
 const WEB = !NATIVE && !ON_SERVER;
 const LOCAL = NATIVE || WEB || new URLSearchParams(location.search).has("local");
-if (WEB && window.SkiCore) SkiCore.setWebOnly(true);
+// The website's ski trip reads the resort sites through a Cloudflare Worker (relay/worker.js in the app repo).
+// Paste the Worker's address here, e.g. "https://skifinder-relay.yourname.workers.dev"; empty = no ski trip on the website.
+const RELAY = "https://dawn-wave-1b47.filipstefanovsky.workers.dev";
+const TRIP_OK = !WEB || !!RELAY;
+if (WEB && window.SkiCore) { SkiCore.setWebOnly(true); SkiCore.setRelay(RELAY); SkiCore.setLive(false); }
 async function serverJson(path, params) {
   const r = await fetch(`${path}?${new URLSearchParams(params)}`);
   const d = await r.json();
@@ -1360,7 +1365,7 @@ async function load() {
   store.set("filters", { radius: +$("radius").value, maxmin: driveLimit(), closed: $("closed").checked });
   const radius = state.trip ? FX.tripKm : +$("radius").value;
   // app: the website's data for a normal search (fast), the sources themselves only on a ski trip
-  if (NATIVE && window.SkiCore) SkiCore.setLive(state.trip);
+  if ((NATIVE || WEB) && window.SkiCore) SkiCore.setLive(state.trip);
   const maxMin = state.trip ? 0 : driveLimit();
   drawRadius(radius); renderFbar();
   closeDetail();
@@ -3027,8 +3032,9 @@ if (NATIVE) {
 const f = store.get("filters", null);
 if (f) { $("radius").value = f.radius || 250; $("maxmin").value = +f.maxmin ? f.maxmin : 255; $("closed").checked = f.closed; }
 const saved = store.get("home", null);
-state.trip = store.get("trip", false);
-if (NATIVE && window.SkiCore) SkiCore.setLive(state.trip);       // Saved / Hidden before the first search, too
+state.trip = TRIP_OK && store.get("trip", false);                 // the website has a ski trip only with the relay
+$("tripBtn").hidden = !TRIP_OK;
+if ((NATIVE || WEB) && window.SkiCore) SkiCore.setLive(state.trip);   // Saved / Hidden before the first search, too
 syncSettings(); renderFbar(); applyTripLook(); applyNightLook(); loadPriceBook();
 ["radius", "maxmin", "fPrice", "fSnow"].forEach(id => paintSlider($(id)));
 state.tab = store.get("tab", "nearby"); updateTabCounts();

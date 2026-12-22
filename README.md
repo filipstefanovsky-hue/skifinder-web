@@ -27,3 +27,8 @@ can't read directly.
 - GitHub pauses scheduled jobs in a repo with no activity for 60 days (it emails first).
   Re-enable it on the Actions tab, or push any change.
 - When `index.html` or `core.js` change in the app repo, copy them here too.
+
+## Ski trip on the website
+
+Needs the relay Worker from the app repo (`relay/worker.js`): put its address in `const RELAY = "…"` in `index.html`.
+Without it the ski-trip button is hidden and the website shows the job's 30-minute data.

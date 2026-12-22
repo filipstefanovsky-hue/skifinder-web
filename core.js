@@ -22,8 +22,11 @@
   // the page; the website takes their resorts from that file (no prices on the website).
   // The app reads the same files for a normal search (fast: two small files instead of dozens of pages),
   // and goes to Snežni telefon and Holidayinfo itself only "On a ski trip" (setLive) or if the website can't be reached.
-  let webOnly = false, live = true;
-  const pageSources = () => !webOnly && live;
+  // The website can go live too through a relay (a small Cloudflare Worker, see relay/worker.js) that reads the
+  // two sites for it; without one it only has the job's data.
+  let webOnly = false, live = true, relay = "";
+  const pageSources = () => (!webOnly || !!relay) && live;
+  const RELAYED = /^https:\/\/(www\.)?(snezni-telefon\.si|holidayinfo\.sk)\//;
   const SITE_DATA = "https://filipstefanovsky-hue.github.io/skifinder-web/data/";
   const dataUrl = file => (webOnly ? "data/" : SITE_DATA) + file;
   // kept on the phone too, so the app has results right away when it opens
@@ -45,7 +48,16 @@
   }
 
   async function viaSite(source, liveFn) {
-    if (pageSources()) return liveFn();
+    if (pageSources()) {                                          // ski trip: read the source now, but keep the job's positions
+      const [fresh, site] = await Promise.all([liveFn(), snapshot(source).catch(() => ({}))]);
+      for (const [slug, r] of Object.entries(fresh)) {
+        const o = site[slug];
+        if (!o) continue;
+        if (r.lat == null && o.lat != null) Object.assign(r, { lat: o.lat, lon: o.lon, coord_source: o.coord_source || "website" });
+        r.aliases = [...new Set([...(r.aliases || []), ...(o.aliases || [])])];
+      }
+      return fresh;
+    }
     try {
       const got = await snapshot(source);
       if (Object.keys(got).length || webOnly) return got;
@@ -93,7 +105,8 @@
   }
   async function getText(url) {
     return cached(url, async () => {
-      const r = await fetch(url, { headers: hdrs({ "Accept-Language": "sl,en;q=0.8" }) });
+      const via = !NATIVE_HTTP && relay && RELAYED.test(url) ? `${relay}?url=${encodeURIComponent(url)}` : url;
+      const r = await fetch(via, { headers: hdrs({ "Accept-Language": "sl,en;q=0.8" }) });
       if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
       return r.text();
     });
@@ -775,7 +788,8 @@
     details(refs) { return details(refs || {}); },
     clearCache() { mem.clear(); },             // "On a ski trip" refresh: read the sources again
     setWebOnly(v) { webOnly = !!v; },
-    setLive(v) { live = !!v; },                // app: true "On a ski trip", false = use the website's data
+    setLive(v) { live = !!v; },
+    setRelay(url) { relay = String(url || "").replace(/\/+$/, ""); },                // app: true "On a ski trip", false = use the website's data
     get webOnly() { return webOnly; },
     _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
     // exposed for testing
