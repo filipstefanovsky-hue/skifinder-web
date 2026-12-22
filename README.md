@@ -35,3 +35,7 @@ Without it the ski-trip button is hidden and the website shows the job's 30-minu
 
 `live.json` also carries a trimmed copy of LiftRadar's list (`"liftradar"`), so normal searches read one file;
 ski trips still read LiftRadar directly.
+
+`scraper/skiresort.py` adds skiresort.com day-ticket prices for LiftRadar resorts (outside SI/SK) to `details.json`,
+under `liftradar:<country>/<id>`: a weekly list per country, each resort page at most weekly, 150 pages per run.
+Its state is kept in `scraper/skiresort.json` (saved by the workflow).

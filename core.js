@@ -26,7 +26,7 @@
   // two sites for it; without one it only has the job's data.
   let webOnly = false, live = true, relay = "";
   const pageSources = () => (!webOnly || !!relay) && live;
-  const RELAYED = /^https:\/\/(www\.)?(snezni-telefon\.si|holidayinfo\.sk)\//;
+  const RELAYED = /^https:\/\/(www\.)?(snezni-telefon\.si|holidayinfo\.sk|skiresort\.com)\//;
   const SITE_DATA = "https://filipstefanovsky-hue.github.io/skifinder-web/data/";
   const dataUrl = file => (webOnly ? "data/" : SITE_DATA) + file;
   // kept on the phone too, so the app has results right away when it opens
@@ -732,21 +732,94 @@
     return { day, season };
   }
 
-  async function details(refs) {
+  // ------------------------------------------------------------------ skiresort.com (prices outside Slovenia/Slovakia)
+  // The daily job reads them for every LiftRadar resort (skiresort.py); on a ski trip the device reads them again,
+  // only for resorts shown within SR_LIVE_KM.
+  const SR_LIVE_KM = 100;
+  const SR_BASE = "https://www.skiresort.com/en";
+  const SR_COUNTRY = { cz: "czech-republic", pl: "poland", at: "austria", de: "germany", it: "italy", ch: "switzerland", hu: "hungary", hr: "croatia" };
+  const srTokens = s => new Set(String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/ł/g, "l").split(/[^a-z0-9]+/).filter(t => t.length > 1 && !SR_STOP.has(t)));
+  const SR_STOP = new Set(["ski", "skiareal", "skiarena", "areal", "arena", "resort", "mountain", "centrum", "center", "stacja", "narciarska",
+                           "osrodek", "narciarski", "lyzarsky", "lyzarske", "stredisko", "park", "skipark", "sport", "the", "and", "pod", "nad", "na", "v", "w"]);
+  async function srIndex(country) {
+    return persisted("sr:" + country, async () => {
+      const list = {};
+      const readPage = async url => {
+        const doc = new DOMParser().parseFromString(await getText(url), "text/html");
+        let last = 1;
+        for (const a of doc.querySelectorAll("a[href]")) {
+          const href = a.getAttribute("href") || "";
+          let m = href.match(/\/en\/ski-resort\/([a-z0-9-]+)\/?$/);
+          if (m && clean(a.textContent).length > 1 && !list[m[1]]) list[m[1]] = clean(a.textContent);
+          m = href.match(new RegExp(`/en/ski-resorts/${SR_COUNTRY[country]}/page/(\\d+)/`));
+          if (m) last = Math.max(last, +m[1]);
+        }
+        return last;
+      };
+      const last = Math.min(15, await readPage(`${SR_BASE}/ski-resorts/${SR_COUNTRY[country]}/`));
+      for (let n = 2; n <= last; n++) await readPage(`${SR_BASE}/ski-resorts/${SR_COUNTRY[country]}/page/${n}/`);
+      if (!Object.keys(list).length) throw new Error("skiresort.com: no resorts in the list");
+      return list;
+    }, 7 * 864e5);
+  }
+  // the best skiresort.com page for a resort: most shared words between its name (and LiftRadar id) and theirs
+  function srMatch(list, names) {
+    const want = new Set(names.flatMap(n => [...srTokens(n)]));
+    let best = null, bestScore = 0;
+    for (const [slug, title] of Object.entries(list)) {
+      const have = new Set([...srTokens(title), ...srTokens(slug)]);
+      const common = [...want].filter(t => have.has(t));
+      if (!common.some(t => t.length >= 4)) continue;
+      // share of our words they have (most important), then fewer extra words on their side
+      if (common.length / want.size < 0.5) continue;
+      const score = common.length / want.size - have.size * 0.001;
+      if (score > bestScore) { best = slug; bestScore = score; }
+    }
+    return best;
+  }
+  const srAmount = t => { const m = String(t || "").replace(/\s/g, "").match(/(\d+(?:[.,]\d+)?)/); return m ? parseFloat(m[1].replace(",", ".")) : null; };
+  async function srPrices(slug, fresh = false) {
+    return persisted("srp:" + slug, async () => {
+      const url = `${SR_BASE}/ski-resort/${slug}/`;
+      const doc = new DOMParser().parseFromString(await getText(url), "text/html");
+      const cell = id => clean(doc.getElementById(id)?.textContent || "");
+      const local = ["A", "Y", "C"].map(k => cell("selTicket" + k)), eur = ["A", "Y", "C"].map(k => cell("selTicketEur" + k));
+      const cur = (local[0].match(/^([A-Z]{3}|€)/) || [])[1] || null;
+      const inEur = cur === "€" || cur === "EUR";
+      const pick = i => inEur ? srAmount(local[i]) : srAmount(eur[i]);
+      if (pick(0) == null) return null;
+      const localTxt = !inEur && local[0] ? `${cur} ${srAmount(local[0])}${local[2] ? ` (child ${srAmount(local[2])})` : ""}` : null;
+      return { source: "skiresort.com", url, currency: "€", season_label: "main season",
+               note: [localTxt && `At the resort: ${localTxt}; euro amounts are approximate.`,
+                      pick(1) != null && `Youth ${pick(1)} €.`].filter(Boolean).join(" ") || null,
+               day: { adult: pick(0), child: pick(2) }, season: null };
+    }, fresh ? 15 * 60e3 : 24 * 3600e3);
+  }
+  // no page known from the job yet: find it in the country's list (read at most once a week)
+  async function skiresortSlug(refs, name) {
+    const country = String(refs.liftradar || "").split("/")[0];
+    if (!SR_COUNTRY[country]) return null;
+    return srMatch(await srIndex(country), [name, String(refs.liftradar).split("/")[1]].filter(Boolean));
+  }
+
+  async function details(refs, name = "", km = null) {
     const out = { website: null, prices: null, extra: {}, links: {} };
-    if (!pageSources()) {                 // website: prices and sites from the daily job
+    let srSlug = null, fromBook = false;
+    {                                     // prices and sites from the daily job (also on a ski trip, as a start)                 // website: prices and sites from the daily job
       try {
         const all = await cached("snapshot-details", () => persisted("details", async () => {
           const r = await fetch(dataUrl("details.json"), { cache: "no-cache" });
           if (!r.ok) throw new Error(`website prices: HTTP ${r.status}`);
           return r.json();
         }, 6 * 3600e3), 60 * 60 * 1000);
-        for (const src of ["snezni-telefon", "holidayinfo"]) {
+        for (const src of ["snezni-telefon", "holidayinfo", "liftradar"]) {
           const hit = refs[src] && all[`${src}:${refs[src]}`];
           if (!hit) continue;
-          out.prices = out.prices || hit.prices || null;
+          if (!out.prices && hit.prices) { out.prices = hit.prices; fromBook = true; }
           out.website = out.website || hit.website || null;
-          out.links[src] = src === "holidayinfo" ? `${HI_BASE}/${refs[src]}` : `${ST_BASE}/${refs[src]}`;
+          if (hit.sr) { srSlug = hit.sr; out.links.skiresort = `${SR_BASE}/ski-resort/${hit.sr}/`; }
+          else out.links[src] = src === "holidayinfo" ? `${HI_BASE}/${refs[src]}` : src === "liftradar" ? out.links[src] : `${ST_BASE}/${refs[src]}`;
         }
       } catch {}
     }
@@ -760,6 +833,13 @@
                       slopes_by_difficulty: d.slopes_by_difficulty ?? null, avalanche_level: av.danger_level ?? null, avalanche: av.danger ?? null };
         out.links.liftradar = `https://liftradar.eu/resort.html?r=${refs.liftradar}`;
       } catch (e) { out.extra.error = `LiftRadar: ${e.message}`; }
+    }
+    // ski trip: read skiresort.com now, only for resorts shown within 100 km (so we never hammer it)
+    if (pageSources() && !refs["snezni-telefon"] && !refs.holidayinfo && refs.liftradar && km != null && km <= SR_LIVE_KM) {
+      try {
+        const slug = srSlug || await skiresortSlug(refs, name);
+        if (slug) { mem.delete(`${SR_BASE}/ski-resort/${slug}/`); const p = await srPrices(slug, true); if (p) { out.prices = p; out.links.skiresort = p.url; } }
+      } catch (e) { out.extra.error = (out.extra.error ? out.extra.error + " · " : "") + `skiresort.com: ${e.message}`; }
     }
     if (refs["snezni-telefon"] && pageSources()) {
       const url = `${ST_BASE}/${refs["snezni-telefon"]}`;
@@ -781,7 +861,7 @@
         const title = flat.match(/skipas[a-z]*\b[^\d\n]{0,60}?(\d{4}\/\d{2,4})/i), head = flat.match(/(?:WINTER|ZIMA|SEASON|SEZÓNA|SEZONA)\s+(\d{4}\/\d{2,4})/);
         let { day, season, label: tableSeason } = hiPricesTable(new DOMParser().parseFromString(hiHtml, "text/html"));
         if (!day && !season) { ({ day, season } = hiPrices(flat)); tableSeason = head?.[1] || null; }
-        if ((day || season) && !out.prices) {
+        if ((day || season) && (!out.prices || fromBook)) {
           const t = title?.[1], h = tableSeason;
           let note = t && h && t.slice(0, 4) !== h.slice(0, 4) ? `The page is titled ${t} but its price table says ${h}; check the resort's site.` : null;
           if (/dynamick|dynamic pric/i.test(flat)) note = (note ? note + " " : "") + "Dynamic pricing: the price depends on the day, often cheaper online.";
@@ -843,13 +923,13 @@
       return { query: q, ...places[q] };
     },
     route(from, to) { return route(from, to); },
-    details(refs) { return details(refs || {}); },
+    details(refs, name, km) { return details(refs || {}, name || "", km ?? null); },
     clearCache() { mem.clear(); },             // "On a ski trip" refresh: read the sources again
     setWebOnly(v) { webOnly = !!v; },
     setLive(v) { live = !!v; },
     setRelay(url) { relay = String(url || "").replace(/\/+$/, ""); },                // app: true "On a ski trip", false = use the website's data
     get webOnly() { return webOnly; },
-    _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
+    _test: { srMatch, srTokens, fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
     // exposed for testing
     _parseStatusText: parseStatusText, _mergeSources: mergeSources, _norm: norm,
   };

@@ -904,7 +904,7 @@ const api = LOCAL ? {
   geocode: q => SkiCore.geocode(q),
   route: (from, to) => SkiCore.route(from, to),
   byKeys: p => SkiCore.byKeys(p),
-  details: refs => SkiCore.details(refs),
+  details: (refs, name, km) => SkiCore.details(refs, name, km),
 } : {
   resorts: p => serverJson("/api/resorts", { lat: p.lat, lon: p.lon, radius: p.radius, max_min: p.maxMin, closed: p.closed ? 1 : 0 }),
   geocode: q => serverJson("/api/geocode", { q }),
@@ -1626,7 +1626,7 @@ function priceOf(r) {
   const live = state.live[rkey(r)]?.details?.prices || DETAILS.get(JSON.stringify(r.refs || {}))?.prices;
   if (live?.day?.adult) return live;
   const book = PRICE_BOOK?.d || {};
-  for (const src of ["snezni-telefon", "holidayinfo"]) {
+  for (const src of ["snezni-telefon", "holidayinfo", "liftradar"]) {
     const e = r.refs?.[src] && book[`${src}:${r.refs[src]}`];
     if (e?.prices?.day?.adult) return e.prices;
   }
@@ -1900,7 +1900,7 @@ async function startLive() {
     while (next < rows.length) {
       const r = rows[next++];
       try {
-        const d = await api.details(r.refs || {});
+        const d = await api.details(r.refs || {}, r.name, r.drive_km ?? r.distance_km ?? null);
         if (id !== liveReq) return;
         (state.live[rkey(r)] ||= {}).details = d;
         DETAILS.set(JSON.stringify(r.refs || {}), d);
@@ -2250,7 +2250,7 @@ async function loadDetails(i) {
   const key = JSON.stringify(refs);
   let d = DETAILS.get(key);
   if (!d) {
-    try { d = await api.details(refs); DETAILS.set(key, d); }
+    try { d = await api.details(refs, r.name, r.drive_km ?? r.distance_km ?? null); DETAILS.set(key, d); }
     catch (e) { if (state.selected === i) box.innerHTML = `<div class="warn">Couldn't load prices and details (${esc(e.message)}).</div>`; return; }
   }
   if (state.selected !== i || !$("dInfo")) return;
@@ -2263,7 +2263,7 @@ async function loadDetails(i) {
   const P = d.prices, X = d.extra || {};
   const priceHtml = P ? `
     <div class="prices">
-      <div class="ph"><b>Ski pass</b><span>${P.season_label ? `season ${esc(P.season_label)} · ` : ""}from ${esc(P.source === "holidayinfo" ? "Holidayinfo.sk" : "Snežni telefon")}</span></div>
+      <div class="ph"><b>Ski pass</b><span>${P.season_label ? `season ${esc(P.season_label)} · ` : ""}from ${esc({ holidayinfo: "Holidayinfo.sk", "snezni-telefon": "Snežni telefon", "skiresort.com": "skiresort.com" }[P.source] || P.source)}</span></div>
       <div class="pgrid">
         ${P.day ? `<div class="pc"><div class="k">Day</div><div class="v">${eur(P.day.adult, P.day.adult_to)}</div><div class="s">${P.day.child != null ? `child ${eur(P.day.child, P.day.child_to)}` : "adult"}</div></div>` : ""}
         ${P.season ? `<div class="pc"><div class="k">Season</div><div class="v">${eur(P.season.adult, P.season.adult_to)}</div><div class="s">${P.season.child != null ? `child ${eur(P.season.child, P.season.child_to)}` : "adult"}</div></div>` : ""}

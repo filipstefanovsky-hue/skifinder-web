@@ -1,4 +1,5 @@
-"""Run by the scheduled GitHub job: reads Snežni telefon (Slovenia) and Holidayinfo.sk (Slovakia)
+"""Run by the scheduled GitHub job: reads Snežni telefon (Slovenia) and Holidayinfo.sk (Slovakia), LiftRadar's list,
+and skiresort.com prices for LiftRadar resorts elsewhere (skiresort.py),
 and writes site/data/live.json (open/closed, every run) and site/data/details.json (prices and
 official websites, refreshed once a day, one resort page per second). Coordinates and details are
 kept between runs in cache.json and details.json, which the workflow saves."""
@@ -139,6 +140,14 @@ if todo:
         missing = [k.split(":", 1)[1] for k, v in details["resorts"].items() if k.startswith(src + ":") and not v.get("prices")]
         if missing:
             print(f"  no prices read from {src} ({len(missing)}): {', '.join(sorted(missing))}")
+# day-ticket prices for LiftRadar resorts (Czechia, Poland, Austria, …) from skiresort.com, a bit per run
+try:
+    import skiresort
+    skiresort.update(data.get("liftradar") or [], details["resorts"])
+    sf.save_json(DETAILS_FILE, details)
+except Exception as e:
+    print(f"! skiresort.com prices failed: {e}")
+
 (out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
 out_file.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 if not data["sources"]:
