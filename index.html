@@ -164,14 +164,19 @@
   .slider .sl-top { display: flex; align-items: baseline; justify-content: space-between; }
   .slider output { font: 700 18px/1 var(--sign); color: var(--ice); }
   .slider .sl-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 700; margin-top: -4px; }
-  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; cursor: pointer; }
-  input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px;
-    background: linear-gradient(90deg, var(--ice) var(--fill, 50%), var(--inset-2) var(--fill, 50%)); }
-  input[type=range]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--inset-2); }
-  input[type=range]::-moz-range-progress { height: 8px; border-radius: 999px; background: var(--ice); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 999px;
-    background: var(--card); border: 3px solid var(--ice); box-shadow: 0 2px 6px rgba(15, 50, 90, .3); }
-  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 999px; background: var(--card); border: 3px solid var(--ice); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; background: transparent; margin: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 999px; box-shadow: inset 0 1px 2px rgba(15, 50, 90, .12);
+    background: linear-gradient(90deg, var(--sky), var(--ice) var(--fill, 50%), var(--inset-2) var(--fill, 50%)); }
+  input[type=range]::-moz-range-track { height: 10px; border-radius: 999px; background: var(--inset-2); box-shadow: inset 0 1px 2px rgba(15, 50, 90, .12); }
+  input[type=range]::-moz-range-progress { height: 10px; border-radius: 999px; background: linear-gradient(90deg, var(--sky), var(--ice)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -8px; border-radius: 999px;
+    background: radial-gradient(circle, var(--ice) 0 4px, var(--card) 4.5px); border: 2px solid var(--ice);
+    box-shadow: 0 2px 8px rgba(15, 50, 90, .28); transition: transform .15s ease; }
+  input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 999px; border: 2px solid var(--ice);
+    background: radial-gradient(circle, var(--ice) 0 4px, var(--card) 4.5px); box-shadow: 0 2px 8px rgba(15, 50, 90, .28); }
+  input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+  input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ice) 18%, transparent), 0 3px 10px rgba(15, 50, 90, .3); }
+  input[type=range]:active::-moz-range-thumb { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ice) 18%, transparent); }
   input[type=range]:focus { outline: none; }
   input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ice) 30%, transparent), 0 2px 6px rgba(15, 50, 90, .3); }
   input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ice) 30%, transparent); }
@@ -345,7 +350,7 @@
   .wxday[aria-expanded="true"] { background: var(--inset); border-radius: 10px 10px 0 0; }
   .wxmore { background: var(--inset); border-radius: 0 0 10px 10px; padding: 8px 8px 10px; margin-bottom: 6px; }
   .wxmore[hidden] { display: none; }
-  .hours { display: grid; grid-auto-flow: column; grid-auto-columns: 54px; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  .hours { display: grid; grid-auto-flow: column; grid-auto-columns: 56px; gap: 6px; overflow-x: auto; padding: 2px 0 4px; }
   .hr { text-align: center; background: var(--card); border-radius: 8px; padding: 5px 2px; font-size: 11.5px; color: var(--ink-2); }
   .hr .h { font-weight: 800; color: var(--ink); }
   .hr .t { font: 700 16px/1.1 var(--sign); color: var(--ink); }
@@ -366,7 +371,15 @@
   .fchead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
   .fchead b { font-size: 13px; }
   .fchead span { font-size: 11.5px; color: var(--muted); }
-  .fc { display: grid; grid-template-columns: repeat(7, minmax(52px, 1fr)); gap: 6px; overflow-x: auto; padding: 10px 2px 4px; scrollbar-width: thin; }
+  .fc { display: grid; grid-template-columns: repeat(7, minmax(52px, 1fr)); gap: 6px; overflow-x: auto; padding: 10px 2px 4px; }
+  /* sideways rows (hours, days): no scrollbar; mouse wheel or drag scrolls them, a soft fade shows there's more */
+  .hours, .fc { scrollbar-width: none; overscroll-behavior-x: contain; }
+  .hours::-webkit-scrollbar, .fc::-webkit-scrollbar { display: none; }
+  .hscroll.more-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+  .hscroll.more-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+  .hscroll.more-l.more-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+                           mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+  @media (hover: hover) { .hscroll.more-l, .hscroll.more-r { cursor: grab; } .hscroll.grabbing { cursor: grabbing; user-select: none; } }
   .day { text-align: center; padding: 9px 4px 9px; border-radius: 10px; background: var(--inset); position: relative; display: grid; justify-items: center; gap: 3px; }
   #detail .fcbox { background: none; border: 0; box-shadow: none; padding: 2px 0 0; border-radius: 0; }   /* no box: the days get the full width */
   #detail .fchead { margin: 0 0 2px; }
@@ -592,8 +605,9 @@
   #detail.full .dback-btn { display: inline-flex; }
   .fback { margin: 0 0 10px; background: var(--inset); border-color: var(--card-line); }
   /* one day, hour by hour, inside the resort card */
-  .dday { background: var(--inset); border: 1px solid var(--card-line); border-radius: var(--r-hold); padding: 10px 10px 12px; margin: -6px 0 14px; }
-  .dday .ddhead { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; }
+  .dday { background: var(--inset); border: 1px solid var(--card-line); border-radius: var(--r-hold); padding: 12px 12px 14px; margin: 12px 0 16px; }
+  .dday .ddhead { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; }
+  .dday .wxfacts { margin-top: 12px; }
   .dday .ddhead b { flex: 1; font-size: 14px; }
   .dday .ddhead button { width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 0; background: var(--card); color: var(--ink-2); font-size: 16px; }
   .fc .day.sel { outline: 2px solid var(--ice); outline-offset: -2px; background: var(--card); }
@@ -1626,6 +1640,50 @@ function countryOf(r) {
   if (la < 45.47 || (la < 45.9 && lo > 15.7)) return "hr";
   return "si";
 }
+
+// sideways rows (a day's hours, the 7 days): the mouse wheel scrolls them sideways, a mouse can drag them,
+// and a fade on either edge shows there's more. No scrollbar.
+function hscrollFades(el) {
+  const max = el.scrollWidth - el.clientWidth;
+  el.classList.toggle("more-l", el.scrollLeft > 2);
+  el.classList.toggle("more-r", max > 2 && el.scrollLeft < max - 2);
+}
+function hscroll(el) {
+  if (el.dataset.hs) return;
+  el.dataset.hs = "1"; el.classList.add("hscroll");
+  el.addEventListener("scroll", () => hscrollFades(el), { passive: true });
+  el.addEventListener("wheel", e => {
+    const max = el.scrollWidth - el.clientWidth;
+    if (max <= 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    if ((d < 0 && el.scrollLeft <= 0) || (d > 0 && el.scrollLeft >= max - 1)) return;    // at the end: the page scrolls
+    e.preventDefault(); el.scrollBy({ left: d * 1.2, behavior: "auto" });
+  }, { passive: false });
+  let x0 = null, s0 = 0, dragged = false;
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+    x0 = e.clientX; s0 = el.scrollLeft; dragged = false;
+  });
+  addEventListener("pointermove", e => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0;
+    if (!dragged && Math.abs(dx) < 5) return;
+    dragged = true; el.classList.add("grabbing"); el.scrollLeft = s0 - dx;
+  });
+  addEventListener("pointerup", () => {
+    if (x0 == null) return;
+    x0 = null; el.classList.remove("grabbing");
+    if (dragged) {                                                 // a drag is not a tap on a day (only the click right after it)
+      const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      el.addEventListener("click", stop, { capture: true });
+      setTimeout(() => el.removeEventListener("click", stop, { capture: true }), 0);
+    }
+  });
+  requestAnimationFrame(() => hscrollFades(el));
+}
+new MutationObserver(() => document.querySelectorAll(".hours:not([data-hs]), .fc:not([data-hs])").forEach(hscroll))
+  .observe(document.body, { childList: true, subtree: true });
+addEventListener("resize", () => document.querySelectorAll(".hscroll").forEach(hscrollFades));
 
 // switches (Sort by, theme, map, …): the highlight slides to the chosen option
 function slideSeg(seg) {
