@@ -33,6 +33,7 @@
     --snow: #f5f9fd; --snow-2: #eaf3fb; --white: #fff;
     --sky: #5fb1ec; --ice: #3a8fd6; --deep: #0f4c8a;
     --sun: #ffc93c; --sun-2: #ffe8a3;
+    --trip: #e8730c; --trip-bg: #fff1e3;
     --open: #23935f; --open-bg: #dcf3e8; --maybe: #d08a00; --maybe-bg: #fff1cc;
     --closed: #8e9db0; --closed-bg: #eaeff5;
     /* surfaces: the page is a shade darker than the cards so every card has a clear edge */
@@ -50,6 +51,7 @@
     color-scheme: dark;
     --ink: #e6eef7; --ink-2: #b3c5d8; --muted: #8299b2; --line: #22384f;
     --snow: #0f1d31; --snow-2: #182b44; --deep: #8ecbf8; --ice: #5aaef0; --sky: #6cb8ee;
+    --trip: #ff9a3d; --trip-bg: rgba(255, 140, 40, .13);
     --open: #5fd39a; --open-bg: rgba(53, 200, 130, .16); --maybe: #ffc75a; --maybe-bg: rgba(255, 190, 60, .16);
     --closed: #8ea2b7; --closed-bg: #24374e;
     --page: #0a1525; --card: #13233a; --card-line: #263d58; --inset: #0f1d31; --inset-2: #182b44; --faint: #3b5168;
@@ -58,6 +60,34 @@
     --hill1: #1d3350; --hill2: #142740; --err: #ff8a80;
     --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 8px 22px rgba(0, 0, 0, .35);
   }
+  /* "On a ski trip": the whole app turns warm and punchy (orange-red accents, sunset sky, hot edges) */
+  :root[data-trip="on"] {
+    --sky: #ff7a3c; --ice: #e2401c; --deep: #8f1f06; --sun: #ffb020; --sun-2: #ffd9a0;
+    --ink: #2b1a14; --ink-2: #5c3a2c; --muted: #8f6a5a; --line: #f2d9ca;
+    --page: #fbede4; --card: #fffdfb; --card-line: #f0c9b2; --inset: #fff4ec; --inset-2: #fde6d6; --faint: #e7bfa8;
+    --field-line: #f0c9b2; --bar: rgba(253, 241, 233, .95); --sheet: rgba(255, 252, 249, .97);
+    --hill1: #ffd8bf; --hill2: #ffe7d6; --trip: #e2401c; --trip-bg: #ffe9dc;
+    --shadow: 0 1px 2px rgba(120, 40, 10, .10), 0 6px 18px rgba(170, 60, 20, .16);
+  }
+  :root[data-theme="dark"][data-trip="on"] {
+    --sky: #ff8a50; --ice: #ff6a3d; --deep: #ffb08c; --sun: #ffb020;
+    --ink: #fbe9e1; --ink-2: #e0bfb1; --muted: #b48d7d; --line: #3d241b;
+    --page: #150b09; --card: #26150f; --card-line: #4d2b1e; --inset: #1c0f0b; --inset-2: #2c1811; --faint: #5a3426;
+    --field: #1c0f0b; --field-line: #5a3426; --glass: rgba(30, 14, 10, .74); --glass-line: rgba(255, 150, 110, .22);
+    --bar: rgba(21, 11, 9, .94); --sheet: rgba(38, 21, 15, .98);
+    --hill1: #3d1e14; --hill2: #2a140e; --trip: #ff7a45; --trip-bg: rgba(255, 106, 61, .14);
+  }
+  :root[data-trip="on"] #hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 96, 40, .38), rgba(255, 150, 60, .18) 60%, rgba(255, 120, 60, 0));
+    mix-blend-mode: soft-light; }
+  :root[data-theme="dark"][data-trip="on"] #hero::after { background: linear-gradient(180deg, rgba(255, 80, 30, .32), rgba(120, 30, 10, .25) 70%, rgba(0, 0, 0, 0)); mix-blend-mode: normal; }
+  :root[data-trip="on"] .ticket { border-left: 4px solid var(--ice); }
+  :root[data-trip="on"] .ticket.closed { border-left-color: var(--faint); }
+  :root[data-trip="on"] .bar i { background: linear-gradient(90deg, var(--sky), var(--ice)); }
+  :root[data-trip="on"] #mapFab { background: linear-gradient(180deg, #ff7a3c, #c8320f); box-shadow: 0 6px 18px rgba(200, 50, 15, .4); }
+  :root[data-trip="on"] .drv .tm { color: var(--ice); }
+  :root[data-trip="on"] .tabs button.on { color: var(--ice); }
+  :root[data-trip="on"] .tripbar { background: repeating-linear-gradient(-45deg, var(--trip-bg) 0 14px, transparent 14px 28px), var(--card); border-width: 2px; }
   :root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.82) contrast(.92) saturate(.55); }
   :root[data-theme="dark"] .ticket.closed { opacity: .6; }
 
@@ -99,12 +129,18 @@
   #gearBtn[aria-expanded="true"] { background: var(--ice); color: #fff; border-color: var(--ice); }
 
   /* settings: dropdown panel on desktop, bottom sheet on phones */
-  #settings { position: fixed; z-index: 970; top: 128px; right: 18px; width: 360px; max-height: calc(100vh - 150px); overflow-y: auto;
+  #settings, .panel { position: fixed; z-index: 970; top: 128px; right: 18px; width: 360px; max-height: calc(100vh - 150px); overflow-y: auto;
               background: var(--sheet); color: var(--ink); border: 1px solid var(--card-line); border-radius: var(--r-float);
               box-shadow: 0 14px 44px rgba(10, 30, 60, .3); padding: 12px 16px 14px; }
-  #settings[hidden] { display: none; }
+  #settings[hidden], .panel[hidden] { display: none; }
+  #wxsheet { z-index: 985; }
+  @media (min-width: 861px) {                    /* desktop: Filters drops down on the left, Weather on the right */
+    #filters { right: auto; left: 18px; width: 380px; }
+    #wxsheet { width: 460px; }
+  }
   .shead { display: flex; align-items: center; margin-bottom: 4px; }
-  .shead h2 { margin: 0; font-size: 18px; font-weight: 800; }
+  .shead h2 { margin: 0; font-size: 18px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ghostbtn { height: 34px; padding: 0 14px; border-radius: var(--r-press); border: 1px solid var(--card-line); background: var(--inset); color: var(--ink); font-weight: 800; font-size: 13px; }
   .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .srow label, .srow .lbl { font-weight: 800; font-size: 13.5px; }
   .srow.col { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -173,7 +209,7 @@
            border: 1px solid var(--field-line); background: var(--field); color: var(--ink); padding: 0 11px; }
   select { padding-right: 6px; }
   button { cursor: pointer; }
-  button.primary { background: linear-gradient(180deg, #4aa3ec, var(--ice)); border-color: var(--ice); color: #fff;
+  button.primary { background: linear-gradient(180deg, var(--sky), var(--ice)); border-color: var(--ice); color: #fff;
                    display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(58, 143, 214, .35); }
   button:hover { filter: brightness(1.05); }
   button:disabled { opacity: .6; cursor: default; }
@@ -204,6 +240,69 @@
   .tabs button.on .cnt { background: var(--ice); color: #fff; }
 
   /* ---------------- summary tiles ---------------- */
+  /* filter bar: ski-trip switch, Filters button and the active filters as chips */
+  .fbar { display: flex; gap: 6px; align-items: center; overflow-x: auto; margin: -2px -12px 10px; padding: 2px 12px 4px; scrollbar-width: none; }
+  .fbar::-webkit-scrollbar { display: none; }
+  .fbar[hidden] { display: none; }
+  .fbar button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
+                   border: 1px solid var(--card-line); background: var(--card); color: var(--ink); font-weight: 800; font-size: 13px;
+                   white-space: nowrap; box-shadow: var(--shadow); cursor: pointer; }
+  .fbar .trip[aria-pressed="true"] { background: var(--trip); border-color: var(--trip); color: #fff; }
+  .fbar .fbtn .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ice); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+  .fbar .fbtn .badge:empty { display: none; }
+  .fbar .fchip { background: var(--inset); box-shadow: none; font-weight: 700; color: var(--ink-2); padding: 0 10px; }
+  .fbar .fchip.on { color: var(--ink); border-color: var(--ice); }
+  .fbar .fchip .clr { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; border-radius: 999px; background: var(--card-line); font-size: 12px; line-height: 1; }
+  .tripbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: var(--r-hold);
+             background: var(--trip-bg); border: 1px solid var(--trip); color: var(--ink); font-size: 12.5px; font-weight: 700; }
+  .tripbar b { color: var(--trip); }
+  .tripbar .grow { flex: 1; min-width: 0; }
+  .tripbar small { display: block; color: var(--ink-2); font-weight: 600; }
+  .tripbar button { flex: none; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--trip); background: var(--card); color: var(--ink); font-weight: 800; font-size: 12.5px; }
+  .tripbar button[disabled] { opacity: .55; }
+  .t-live { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; font-size: 12px; color: var(--ink-2); }
+  .t-live > span { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 999px; background: var(--inset); border: 1px solid var(--card-line); font-weight: 700; }
+  .t-live .wxn svg { width: 18px; height: 18px; }
+  .t-live .aval { font-weight: 800; }
+  .t-live .wait { color: var(--muted); border-style: dashed; }
+  .sub .price { font-weight: 800; color: var(--ink); }
+  .tile.go { cursor: pointer; text-align: left; font: inherit; line-height: inherit; color: inherit; position: relative;
+             height: auto; display: block; width: 100%; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-hold); }
+  .tile.go:hover { border-color: var(--ice); }
+  .tile.go::after { content: "›"; position: absolute; right: 9px; top: 6px; color: var(--muted); font-weight: 800; font-size: 15px; }
+  #wxchip { cursor: pointer; }
+  #wxchip:hover { border-color: var(--ice); }
+  .fc .day.tap { cursor: pointer; }
+  .fc .day.tap:hover { outline: 2px solid var(--ice); outline-offset: -2px; }
+  /* weather panel */
+  .wxnow { display: flex; align-items: center; gap: 12px; padding: 6px 0 12px; border-bottom: 1px solid var(--line); }
+  .wxnow .t { font: 700 40px/1 var(--sign); }
+  .wxnow .d { font-size: 13px; color: var(--ink-2); line-height: 1.35; }
+  .wxnow .d b { color: var(--ink); font-size: 15px; }
+  .shead .x { margin-left: auto; flex: none; }
+  .panel .shead { position: sticky; top: -12px; z-index: 3; margin: -12px -16px 4px; padding: 12px 16px 8px; background: var(--sheet);
+                  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .panel { overflow-x: hidden; }
+  .wxmore, .wxfacts { min-width: 0; max-width: 100%; }
+  .wxday { display: grid; grid-template-columns: 62px 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 58px; padding: 9px 4px;
+           border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+  .wxday .dn { font-weight: 800; font-size: 13.5px; }
+  .wxday .dn small { display: block; color: var(--muted); font-weight: 600; font-size: 11px; }
+  .wxday .mid { font-size: 12.5px; color: var(--ink-2); line-height: 1.3; min-width: 0; }
+  .wxday .mid b { color: var(--ice); }
+  .wxday .tt { font: 700 19px/1 var(--sign); white-space: nowrap; }
+  .wxday .tt span { color: var(--muted); }
+  .wxday[aria-expanded="true"] { background: var(--inset); border-radius: 10px 10px 0 0; }
+  .wxmore { background: var(--inset); border-radius: 0 0 10px 10px; padding: 8px 8px 10px; margin-bottom: 6px; }
+  .wxmore[hidden] { display: none; }
+  .hours { display: grid; grid-auto-flow: column; grid-auto-columns: 54px; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  .hr { text-align: center; background: var(--card); border-radius: 8px; padding: 5px 2px; font-size: 11.5px; color: var(--ink-2); }
+  .hr .h { font-weight: 800; color: var(--ink); }
+  .hr .t { font: 700 16px/1.1 var(--sign); color: var(--ink); }
+  .hr .p { color: var(--ice); font-weight: 700; min-height: 14px; }
+  .wxfacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .wxfacts span { padding: 4px 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--card-line); font-size: 12px; font-weight: 700; color: var(--ink-2); }
+  .wxfacts b { color: var(--ink); }
   #summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
   .tile { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-hold); padding: 9px 11px; box-shadow: var(--shadow); min-width: 0; }
   .tile .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 800; }
@@ -458,12 +557,13 @@
     body { overflow: auto; height: auto; display: block; }
     #hero { height: auto; min-height: 172px; padding-bottom: 58px; }
     .controls { max-width: none; }
-    #settings { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 86dvh;
+    #settings, .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 86dvh;
                 border-radius: var(--r-float) var(--r-float) 0 0; border-width: 1px 0 0;
                 padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
-    #settings::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px; background: var(--card-line); margin: 0 auto 8px; }
+    .panel .shead { top: -8px; margin: 0 -16px 4px; padding: 6px 16px 8px; }
+    #settings::before, .panel::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px; background: var(--card-line); margin: 0 auto 8px; }
     html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
-    #detail, #settings { overscroll-behavior: contain; }
+    #detail, #settings, .panel { overscroll-behavior: contain; }
     .hero-in { padding: calc(12px + env(safe-area-inset-top)) 12px 0; }
     #side { padding-bottom: env(safe-area-inset-bottom); }
     #wxchip { order: 3; }
@@ -542,7 +642,7 @@
       </svg>
       <div><h1>Ski Finder</h1><p>Open slopes near you, and the weather to go with them</p></div>
     </div>
-    <div id="wxchip" class="glass" title="Weather at your start point"><span class="d">Weather loads with your location</span></div>
+    <div id="wxchip" class="glass" role="button" tabindex="0" title="Weather forecast" aria-label="Weather forecast"><span class="d">Weather loads with your location</span></div>
     <div class="controls glass">
       <form id="addrForm" class="searchbox" role="search">
         <input id="addr" type="text" placeholder="Search a town or place…" autocomplete="off" enterkeyhint="search" aria-label="Start from"
@@ -566,8 +666,16 @@
         <button data-tab="saved" role="tab"><span class="tstar">★</span> Saved <span class="cnt" id="cntSaved"></span></button>
         <button data-tab="hidden" role="tab">Hidden <span class="cnt" id="cntHidden"></span></button>
       </nav>
+      <div class="fbar" id="fbar">
+        <button class="trip" id="tripBtn" aria-pressed="false" title="Closer resorts with live details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="4.5" r="2"/><path d="M4 20l16-4M8 11l4-3 3 4-3 3 1 4M12 8l-2-1-3 2"/></svg>
+          On a ski trip</button>
+        <button class="fbtn" id="filterBtn" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+          Filters <span class="badge" id="fCount"></span></button>
+        <span id="fchips" style="display:contents"></span>
+      </div>
       <div id="summary"></div>
-      <div id="homefc"></div>
       <div id="list"><div class="hint">Allow location access, or type a place, to find open resorts near you.</div></div>
     </div>
   </section>
@@ -586,20 +694,6 @@
 <div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 <aside id="settings" hidden aria-label="Settings">
   <div class="shead"><h2>Settings</h2><button class="x" id="setClose" aria-label="Close">×</button></div>
-  <div class="srow"><label for="radius">Search within</label>
-    <select id="radius">
-      <option value="100">100 km</option><option value="150">150 km</option>
-      <option value="250" selected>250 km</option><option value="400">400 km</option>
-      <option value="600">600 km</option>
-    </select></div>
-  <div class="srow"><label for="maxmin">Max drive</label>
-    <select id="maxmin">
-      <option value="0" selected>any</option><option value="45">45 min</option>
-      <option value="60">1 h</option><option value="90">1 h 30</option>
-      <option value="120">2 h</option><option value="180">3 h</option>
-    </select></div>
-  <div class="srow"><label for="closed">Show closed resorts</label>
-    <label class="switch"><input id="closed" type="checkbox"><span></span></label></div>
   <div class="srow col"><span class="lbl">Theme</span>
     <div class="seg" id="segTheme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
   <div class="srow col"><span class="lbl">Map</span>
@@ -617,6 +711,44 @@
   <div class="srow col" id="savedRow"><span class="lbl">Saved for later</span><div class="chips" id="savedList"></div></div>
   <div class="srow col" id="hiddenRow"><span class="lbl">Hidden resorts</span><div class="chips" id="hiddenList"></div></div>
 </aside>
+<aside id="filters" class="panel" hidden aria-label="Filters">
+  <div class="shead"><h2>Filters</h2><button class="x" id="filtClose" aria-label="Close">×</button></div>
+  <div class="srow"><label for="radius">Search within</label>
+    <select id="radius">
+      <option value="100">100 km</option><option value="150">150 km</option>
+      <option value="250" selected>250 km</option><option value="400">400 km</option>
+      <option value="600">600 km</option>
+    </select></div>
+  <div class="srow"><label for="maxmin">Max drive</label>
+    <select id="maxmin">
+      <option value="0" selected>any</option><option value="45">45 min</option>
+      <option value="60">1 h</option><option value="90">1 h 30</option>
+      <option value="120">2 h</option><option value="180">3 h</option>
+    </select></div>
+  <div class="srow"><label for="closed">Show closed resorts</label>
+    <label class="switch"><input id="closed" type="checkbox"><span></span></label></div>
+  <div class="srow col"><span class="lbl">Sort by</span>
+    <div class="seg" id="segSort"><button data-v="drive">Closest</button><button data-v="snow">Most snow</button><button data-v="price">Cheapest</button><button data-v="lifts">Most lifts</button></div></div>
+  <div class="srow col"><span class="lbl">Countries</span><div class="chips" id="fCountries"></div><small>None picked means every country.</small></div>
+  <div class="srow"><label for="fPrice">Day pass up to</label>
+    <select id="fPrice"><option value="0">any price</option><option value="25">25 €</option><option value="35">35 €</option>
+      <option value="45">45 €</option><option value="55">55 €</option><option value="70">70 €</option></select></div>
+  <div class="srow" id="fPriceUnknownRow"><label for="fPriceUnknown">Keep resorts with no price list</label>
+    <label class="switch"><input id="fPriceUnknown" type="checkbox" checked><span></span></label></div>
+  <div class="srow"><label for="fSnow">Snow at least</label>
+    <select id="fSnow"><option value="0">any</option><option value="20">20 cm</option><option value="40">40 cm</option>
+      <option value="60">60 cm</option><option value="100">100 cm</option></select></div>
+  <div class="srow"><label for="fNight">Night skiing</label>
+    <label class="switch"><input id="fNight" type="checkbox"><span></span></label></div>
+  <div class="srow col"><span class="lbl">“On a ski trip” looks within</span>
+    <div class="seg" id="segTrip"><button data-v="20">20 km</button><button data-v="40">40 km</button><button data-v="60">60 km</button><button data-v="100">100 km</button></div>
+    <small>Closer resorts, with live prices, opening hours, snow, avalanche danger and the weather on every ticket.</small></div>
+  <div class="srow"><span class="lbl"></span><button class="ghostbtn" id="fReset">Reset filters</button></div>
+</aside>
+<aside id="wxsheet" class="panel" hidden aria-label="Weather">
+  <div class="shead"><h2 id="wxTitle">Weather</h2><button class="x" id="wxClose" aria-label="Close">×</button></div>
+  <div id="wxBody"></div>
+</aside>
 <button id="mapFab" aria-label="Show the map">
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
   Map</button>
@@ -626,7 +758,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const state = { home: null, homeLabel: "", data: null, markers: {}, selected: null, req: 0, homeWx: null,
-                tab: "nearby", sets: { nearby: null, saved: null, hidden: null }, tabReq: 0 };
+                tab: "nearby", sets: { nearby: null, saved: null, hidden: null }, tabReq: 0,
+                trip: false, live: {}, liveStatus: null };
 const DEFAULT_HOME = [46.05, 14.5];                 // scene uses this until a location is known
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -762,7 +895,7 @@ function forecastHtml(d, title, note) {
     const sunH = (d.daily.sunshine_duration?.[i] ?? 0) / 3600;
     const flag = snow >= 5 ? `<span class="flag powder"><span class="long">powder</span><span class="short">❄</span></span>`
                : (code <= 1 && sunH >= 5) ? `<span class="flag bluebird"><span class="long">bluebird</span><span class="short">☀</span></span>` : "";
-    return `<div class="day ${i === 0 ? "today" : ""}" title="${esc(wxText(code))}${d.daily.precipitation_probability_max?.[i] != null ? ` · ${d.daily.precipitation_probability_max[i]}% precip.` : ""} · wind up to ${Math.round(d.daily.wind_speed_10m_max[i])} km/h · ${sunH.toFixed(1)} h sun">
+    return `<div class="day tap ${i === 0 ? "today" : ""}" data-k="${i}" role="button" tabindex="0" title="${esc(wxText(code))}${d.daily.precipitation_probability_max?.[i] != null ? ` · ${d.daily.precipitation_probability_max[i]}% precip.` : ""} · wind up to ${Math.round(d.daily.wind_speed_10m_max[i])} km/h · ${sunH.toFixed(1)} h sun">
       ${flag}
       <div class="dn">${i === 0 ? "Today" : date.toLocaleDateString(undefined, { weekday: "short" })}</div>
       ${wxIcon(code, 30)}
@@ -967,7 +1100,6 @@ scene.resize(); scene.start();
 
 async function loadHomeWeather() {
   const [lat, lon] = state.home;
-  $("homefc").innerHTML = `<div class="fcbox"><div class="fchead"><b>Weather at ${esc(state.homeLabel)}</b></div><div class="fcskel"></div></div>`;
   try {
     const d = await weather(lat, lon);
     if (state.home[0] !== lat || state.home[1] !== lon) return;
@@ -978,11 +1110,9 @@ async function loadHomeWeather() {
       <span class="t">${Math.round(c.temperature_2m)}°</span>
       <span class="d">${esc(wxText(c.weather_code))}
         <small>${windArrow(c.wind_direction_10m, 12)} ${Math.round(c.wind_speed_10m)} km/h from ${compass(c.wind_direction_10m)} · feels ${Math.round(c.apparent_temperature)}°</small></span>`;
-    $("homefc").innerHTML = forecastHtml(d, `7 days at ${state.homeLabel}`, "Open-Meteo");
   } catch (e) {
     scene.setWeather(null, lat, lon);
     $("wxchip").innerHTML = `<span class="d">Weather unavailable<small>${esc(e.message)}</small></span>`;
-    $("homefc").innerHTML = "";
   }
 }
 
@@ -1078,8 +1208,8 @@ function drawRadius(radiusKm) {
   if (radiusLayer) radiusLayer.remove();
   const m = radiusKm * 1000;
   const halo = L.circle(state.home, { radius: m, color: "#ffffff", weight: 7, opacity: .9, fill: false, interactive: false });
-  const ring = L.circle(state.home, { radius: m, color: "#0f4c8a", weight: 3, dashArray: "10 6", className: "radius-ring",
-                                      fillColor: "#5fb1ec", fillOpacity: .1, interactive: false });
+  const ring = L.circle(state.home, { radius: m, color: state.trip ? "#c8320f" : "#0f4c8a", weight: 3, dashArray: "10 6", className: "radius-ring",
+                                      fillColor: state.trip ? "#ff7a3c" : "#5fb1ec", fillOpacity: state.trip ? .14 : .1, interactive: false });
   const top = [state.home[0] + radiusKm / 111.32, state.home[1]];
   const label = L.marker(top, { interactive: false, zIndexOffset: 1800,
     icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<span class="rlabel">${radiusKm} km</span>` }) });
@@ -1091,17 +1221,19 @@ function drawRadius(radiusKm) {
 async function load() {
   if (!state.home) return;
   const id = ++state.req;
-  const radius = +$("radius").value;
-  store.set("filters", { radius, maxmin: $("maxmin").value, closed: $("closed").checked });
-  drawRadius(radius);
+  store.set("filters", { radius: +$("radius").value, maxmin: $("maxmin").value, closed: $("closed").checked });
+  const radius = state.trip ? FX.tripKm : +$("radius").value;
+  const maxMin = state.trip ? 0 : +$("maxmin").value;
+  drawRadius(radius); renderFbar();
   closeDetail();
-  if (state.tab === "nearby") setLoading("Checking lifts, slopes and driving times… the first search near Slovenia can take up to a minute while small resorts are put on the map.");
+  if (state.tab === "nearby") setLoading(state.trip ? "Looking around you…" : "Checking lifts, slopes and driving times…");
   try {
-    const d = await api.resorts({ lat: state.home[0], lon: state.home[1], radius, maxMin: +$("maxmin").value, closed: $("closed").checked });
+    const d = await api.resorts({ lat: state.home[0], lon: state.home[1], radius, maxMin, closed: $("closed").checked });
     if (id !== state.req) return;
     state.sets.nearby = d; state.sets.saved = state.sets.hidden = null;   // drive times changed with the start point
     document.body.classList.add("has-data");
     if (state.tab === "nearby") { state.data = d; render(); } else showTab(state.tab);
+    if (state.trip) startLive();
   } catch (e) {
     if (id === state.req && state.tab === "nearby") showError(`Search failed: ${e.message}.${LOCAL ? " Check your internet connection." : " Is server.py still running?"}`);
   }
@@ -1252,9 +1384,11 @@ function render() {
   const { resorts: all, messages, generated } = state.data;
   layer.clearLayers(); clearRoute(); state.markers = {}; state.selected = null;
   const tab = state.tab;
-  const resorts = all.filter(r => tab === "saved" ? isSaved(r) : tab === "hidden" ? isHidden(r) : !isHidden(r));
-  const hiddenCount = tab === "nearby" ? all.length - resorts.length : 0;
-  updateTabCounts();
+  const visible = all.filter(r => tab === "saved" ? isSaved(r) : tab === "hidden" ? isHidden(r) : !isHidden(r));
+  const hiddenCount = tab === "nearby" ? all.length - visible.length : 0;
+  const resorts = tab === "nearby" ? sortRows(visible.filter(passes)) : visible;
+  const filteredOut = visible.length - resorts.length;
+  updateTabCounts(); renderFbar();
   if (radiusLayer) { if (tab === "nearby") radiusLayer.addTo(map); else radiusLayer.remove(); }
   const open = resorts.filter(r => r.really_open);
   const nearest = open.find(r => r.drive_min != null);
@@ -1262,8 +1396,13 @@ function render() {
   const snowiest = [...open].filter(r => r.snow_cm != null).sort((a, b) => b.snow_cm - a.snow_cm)[0];
   $("summary").innerHTML = `
     <div class="tile"><div class="k">Open now</div><div class="v">${open.length}</div><div class="s">${tab === "nearby" ? `within ${state.data.radius_km} km` : `of ${resorts.length} ${tab}`}</div></div>
-    <div class="tile"><div class="k">Nearest</div><div class="v">${nearest ? fmtMin(nearest.drive_min) : "–"}</div><div class="s" title="${esc(nearest?.name)}">${esc(nearest?.name ?? "none open")}</div></div>
-    <div class="tile"><div class="k">Most snow</div><div class="v">${snowiest ? snowiest.snow_cm + " cm" : "–"}</div><div class="s" title="${esc(snowiest?.name)}">${esc(snowiest?.name ?? "not reported")}</div></div>`;
+    <${nearest ? `button class="tile go" data-i="${all.indexOf(nearest)}" aria-label="Open ${esc(nearest.name)}"` : `div class="tile"`}><div class="k">Nearest</div><div class="v">${nearest ? fmtMin(nearest.drive_min) : "–"}</div><div class="s" title="${esc(nearest?.name)}">${esc(nearest?.name ?? "none open")}</div></${nearest ? "button" : "div"}>
+    <${snowiest ? `button class="tile go" data-i="${all.indexOf(snowiest)}" aria-label="Open ${esc(snowiest.name)}"` : `div class="tile"`}><div class="k">Most snow</div><div class="v">${snowiest ? snowiest.snow_cm + " cm" : "–"}</div><div class="s" title="${esc(snowiest?.name)}">${esc(snowiest?.name ?? "not reported")}</div></${snowiest ? "button" : "div"}>`;
+  document.querySelectorAll("#summary .tile.go").forEach(b => b.addEventListener("click", () => {
+    const i = +b.dataset.i;
+    document.querySelector(`.ticket[data-i="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+    state.selected = null; select(i, false);
+  }));
   const warns = messages.filter(m => m.startsWith("!")).map(m => `<div class="warn">${esc(m.slice(1).trim())}</div>`).join("");
   const checked = new Date(generated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -1273,16 +1412,20 @@ function render() {
     const saveDir = ["right", "left"].find(d => swipeAction(d) === "save"), hideDir = ["right", "left"].find(d => swipeAction(d) === "hide");
     const msg = tab === "saved" ? `Nothing saved yet.<br>${saveDir ? `Swipe a ticket ${sw(saveDir)} to save it.` : "Set a swipe to “Save for later” in Settings."}`
               : tab === "hidden" ? `No hidden resorts.<br>${hideDir ? `Swipe a ticket ${sw(hideDir)} to hide one you're not interested in.` : ""}`
-              : `No ${$("closed").checked ? "" : "open "}resorts in range${hiddenCount ? ` (${hiddenCount} hidden)` : ""}.<br>Try a bigger radius or a longer drive.`;
-    $("list").innerHTML = `${warns}<div class="empty">${noSnowSvg()}<div>${msg}</div></div>`;
+              : filteredOut ? `${filteredOut} resort${filteredOut > 1 ? "s" : ""} nearby, but none match your filters.<br><a href="#" id="clearFx">Clear the filters</a>`
+              : `No ${$("closed").checked ? "" : "open "}resorts in range${hiddenCount ? ` (${hiddenCount} hidden)` : ""}.<br>${state.trip ? "Try a longer ski-trip range in Filters." : "Try a bigger radius or a longer drive."}`;
+    $("list").innerHTML = `${tripBarHtml()}${warns}<div class="empty">${noSnowSvg()}<div>${msg}</div></div>`;
+    $("clearFx")?.addEventListener("click", e => { e.preventDefault(); FX = { ...FDEF, tripKm: FX.tripKm }; filtersChanged(); });
+    wireTripBar();
     return;
   }
   // indexes always point into state.data.resorts, so selection, markers and the sheet stay in step
   const idx = r => all.indexOf(r);
   const head = tab === "saved" ? `★ Saved · open first, then closest · checked ${checked}`
              : tab === "hidden" ? `Hidden · swipe or use Settings to bring one back · checked ${checked}`
-             : `Resorts · closest first · checked ${checked}${hiddenNote}`;
-  $("list").innerHTML = warns + `<div class="listhead">${head}</div>` + resorts.map(r => ticket(r, idx(r))).join("");
+             : `Resorts · ${({ drive: "closest first", snow: "most snow first", price: "cheapest first", lifts: "most lifts open first" })[FX.sort]} · checked ${checked}${hiddenNote}${filteredOut ? ` · ${filteredOut} filtered out` : ""}`;
+  $("list").innerHTML = (tab === "nearby" ? tripBarHtml() : "") + warns + `<div class="listhead">${head}</div>` + resorts.map(r => ticket(r, idx(r))).join("");
+  wireTripBar();
   $("showHidden")?.addEventListener("click", e => { e.preventDefault(); openSettings(); $("hiddenRow").scrollIntoView({ block: "center" }); });
   all.forEach((r, i) => {
     if (r.lat == null || !resorts.includes(r)) return;
@@ -1315,6 +1458,302 @@ function rerenderKeepingSelection(i) {
   t.addEventListener("click", ev => { if (!ev.target.closest("a")) select(i, true); });
   el.replaceWith(t);
   scrollTo(0, scroll); $("sideScroll").scrollTop = side;
+}
+
+// ---------- prices for every ticket: the website's daily price file (Snežni telefon + Holidayinfo) ----------
+const PRICE_BOOK_URL = WEB ? "data/details.json" : "https://filipstefanovsky-hue.github.io/skifinder-web/data/details.json";
+let PRICE_BOOK = store.get("pricebook", null);                    // { t, d: { "holidayinfo:krahule": { prices, website } } }
+async function loadPriceBook() {
+  if (PRICE_BOOK && Date.now() - PRICE_BOOK.t < 6 * 3600e3) return;
+  try {
+    const res = await fetch(PRICE_BOOK_URL, { cache: "no-cache" });
+    if (!res.ok) return;
+    PRICE_BOOK = { t: Date.now(), d: await res.json() };
+    store.set("pricebook", PRICE_BOOK);
+    if (state.data && state.tab === "nearby" && (FX.maxPrice || FX.sort === "price")) render(); else refreshTickets();
+  } catch {}
+}
+function priceOf(r) {
+  if (!r) return null;
+  const live = state.live[rkey(r)]?.details?.prices || DETAILS.get(JSON.stringify(r.refs || {}))?.prices;
+  if (live?.day?.adult) return live;
+  const book = PRICE_BOOK?.d || {};
+  for (const src of ["snezni-telefon", "holidayinfo"]) {
+    const e = r.refs?.[src] && book[`${src}:${r.refs[src]}`];
+    if (e?.prices?.day?.adult) return e.prices;
+  }
+  return null;
+}
+const amt = v => Number.isInteger(v) ? String(v) : v.toFixed(2).replace(".", ",");
+const priceTxt = p => p?.day?.adult ? `${amt(p.day.adult)}${p.day.adult_to ? "–" + amt(p.day.adult_to) : ""} €` : "";
+
+// country: from LiftRadar, Holidayinfo (Slovakia), else from the position (Snežni telefon also lists AT, HR, IT, BA)
+const COUNTRIES = { si: "Slovenia", at: "Austria", it: "Italy", hr: "Croatia", ba: "Bosnia", sk: "Slovakia", cz: "Czechia",
+                    pl: "Poland", hu: "Hungary", de: "Germany", ch: "Switzerland", fr: "France", rs: "Serbia" };
+function countryOf(r) {
+  const lr = r.refs?.liftradar;
+  if (lr) return lr.split("/")[0];
+  if (r.refs?.holidayinfo) return "sk";
+  if (r.lat == null) return r.refs?.["snezni-telefon"] ? "si" : null;
+  const la = r.lat, lo = r.lon;
+  if (lo < 13.4) return "it";
+  if (la > 46.88 || (la > 46.52 && lo < 15.3)) return "at";
+  if (la < 45.2 && lo > 16) return "ba";
+  if (la < 45.47 || (la < 45.9 && lo > 15.7)) return "hr";
+  return "si";
+}
+
+// filters that work on what's loaded (radius, drive time and closed resorts go back to the sources)
+const FDEF = { sort: "drive", countries: [], maxPrice: 0, priceUnknown: true, minSnow: 0, night: false, tripKm: 60 };
+let FX = { ...FDEF, ...store.get("fx", {}) };
+function saveFx() { store.set("fx", FX); }
+function passes(r) {
+  if (FX.countries.length && !FX.countries.includes(countryOf(r))) return false;
+  if (FX.maxPrice) {
+    const p = priceOf(r);
+    if (!p) { if (!FX.priceUnknown) return false; }
+    else if (p.day.adult > FX.maxPrice) return false;
+  }
+  if (FX.minSnow && !(r.snow_cm >= FX.minSnow)) return false;
+  if (FX.night && !(r.night && r.night !== "closed")) return false;
+  return true;
+}
+function sortRows(rows) {
+  const last = v => v == null ? Infinity : v;
+  const by = {
+    snow: (a, b) => last(-a.snow_cm) - last(-b.snow_cm),
+    price: (a, b) => last(priceOf(a)?.day?.adult) - last(priceOf(b)?.day?.adult),
+    lifts: (a, b) => last(-a.lifts_open) - last(-b.lifts_open),
+  }[FX.sort];
+  return by ? [...rows].sort((a, b) => (b.really_open - a.really_open) || by(a, b) || (last(a.drive_min) - last(b.drive_min))) : rows;
+}
+const fmtKm = km => `${km} km`;
+function renderFbar() {
+  $("fbar").hidden = state.tab !== "nearby";
+  $("tripBtn").setAttribute("aria-pressed", String(state.trip));
+  const chips = [];
+  const add = (txt, clear, on = true) => chips.push(`<button class="fchip ${on ? "on" : ""}" ${clear ? `data-clear="${clear}"` : ""}>${esc(txt)}${clear ? `<span class="clr" aria-label="Remove">×</span>` : ""}</button>`);
+  add(state.trip ? `Within ${fmtKm(FX.tripKm)}` : `Within ${fmtKm(+$("radius").value)}`, null, false);
+  if (!state.trip && +$("maxmin").value) add(`Drive ≤ ${fmtMin(+$("maxmin").value)}`, "maxmin");
+  add($("closed").checked ? "Open and closed" : "Open only", $("closed").checked ? "closed" : null, $("closed").checked);
+  if (FX.countries.length) add(FX.countries.map(c => COUNTRIES[c] || c.toUpperCase()).join(", "), "countries");
+  if (FX.maxPrice) add(`Day pass ≤ ${FX.maxPrice} €`, "maxPrice");
+  if (FX.minSnow) add(`Snow ≥ ${FX.minSnow} cm`, "minSnow");
+  if (FX.night) add("Night skiing", "night");
+  if (FX.sort !== "drive") add(`Sorted by ${({ snow: "snow", price: "price", lifts: "lifts open" })[FX.sort]}`, "sort");
+  $("fchips").innerHTML = chips.join("");
+  const n = [+$("maxmin").value > 0, $("closed").checked, FX.countries.length, FX.maxPrice, FX.minSnow, FX.night, FX.sort !== "drive"].filter(Boolean).length;
+  $("fCount").textContent = n || "";
+}
+function syncFilters() {
+  const mark = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === String(v)));
+  mark("segSort", FX.sort); mark("segTrip", FX.tripKm);
+  $("fPrice").value = FX.maxPrice; $("fPriceUnknown").checked = FX.priceUnknown; $("fSnow").value = FX.minSnow; $("fNight").checked = FX.night;
+  $("fPriceUnknownRow").hidden = !FX.maxPrice;
+  // countries: the ones in the current results (with counts) plus any already picked
+  const counts = {};
+  for (const r of state.sets.nearby?.resorts || []) { const c = countryOf(r); if (c) counts[c] = (counts[c] || 0) + 1; }
+  const list = [...new Set([...Object.keys(counts), ...FX.countries])].sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+  $("fCountries").innerHTML = list.length ? list.map(c => `<button class="chip ${FX.countries.includes(c) ? "on" : ""}" data-c="${c}">${esc(COUNTRIES[c] || c.toUpperCase())}${counts[c] ? ` <small>${counts[c]}</small>` : ""}</button>`).join("")
+    : `<span class="none">Search first to see the countries nearby.</span>`;
+}
+function filtersChanged() { saveFx(); renderFbar(); syncFilters(); if (state.data && state.tab === "nearby") render(); }
+
+// ---------- "On a ski trip": closer resorts, live details on every ticket, refreshed every 15 minutes ----------
+let liveReq = 0, liveTimer = null;
+const LIVE_MAX = 15;                                              // resorts that get live details (closest first)
+function applyTripLook() {
+  document.documentElement.dataset.trip = state.trip ? "on" : "";
+  applyTheme();
+}
+function setTrip(on) {
+  state.trip = on; store.set("trip", on); applyTripLook();
+  state.live = {}; state.liveStatus = null; liveReq++;
+  renderFbar();
+  if (state.tab !== "nearby") { showTab("nearby"); return; }
+  if (state.home) load(); else showIntro();
+}
+function tripBarHtml() {
+  if (!state.trip) return "";
+  const st = state.liveStatus;
+  const line = !st ? "Live details load after the search"
+    : st.t ? `Live details updated ${st.t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · refreshes every 15 min`
+    : `Getting live details… ${st.done}/${st.total}`;
+  return `<div class="tripbar" id="tripbar"><div class="grow"><b>On a ski trip</b> · within ${FX.tripKm} km<small id="tripLine">${esc(line)}</small></div>
+    <button id="tripRefresh" ${st && !st.t ? "disabled" : ""}>Refresh</button></div>`;
+}
+function wireTripBar() { $("tripRefresh")?.addEventListener("click", () => refreshTrip(true)); }
+function updateTripBar() {
+  const bar = $("tripbar");
+  if (!bar) return;
+  const tmp = document.createElement("div"); tmp.innerHTML = tripBarHtml();
+  bar.replaceWith(tmp.firstElementChild); wireTripBar();
+}
+function refreshTrip(full) {
+  window.SkiCore?.clearCache?.();                               // read the sources again, not the 10-minute copy
+  DETAILS.clear(); state.live = {};
+  if (full && $("detail").hidden) load(); else startLive();
+}
+async function wxMany(pts) {                                      // current weather for many places in one request
+  const qs = new URLSearchParams({
+    latitude: pts.map(p => p.lat.toFixed(4)).join(","), longitude: pts.map(p => p.lon.toFixed(4)).join(","),
+    timezone: "auto", forecast_days: 2, wind_speed_unit: "kmh",
+    current: "temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day",
+    hourly: "snowfall",
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${qs}`);
+  if (!res.ok) throw new Error(`weather ${res.status}`);
+  const d = await res.json();
+  return Array.isArray(d) ? d : [d];
+}
+async function startLive() {
+  const id = ++liveReq;
+  const rows = (state.sets.nearby?.resorts || []).filter(r => !isHidden(r) && passes(r)).slice(0, LIVE_MAX);
+  state.liveStatus = { done: 0, total: rows.length, t: null };
+  updateTripBar(); refreshTickets();
+  const pts = rows.filter(r => r.lat != null);
+  if (pts.length) wxMany(pts).then(list => {
+    if (id !== liveReq) return;
+    list.forEach((w, k) => { (state.live[rkey(pts[k])] ||= {}).wx = w; });
+    refreshTickets();
+  }).catch(() => {});
+  let next = 0;
+  const worker = async () => {
+    while (next < rows.length) {
+      const r = rows[next++];
+      try {
+        const d = await api.details(r.refs || {});
+        if (id !== liveReq) return;
+        (state.live[rkey(r)] ||= {}).details = d;
+        DETAILS.set(JSON.stringify(r.refs || {}), d);
+      } catch {}
+      if (id !== liveReq) return;
+      state.liveStatus.done++;
+      const i = state.data?.resorts.indexOf(r);
+      if (i >= 0) rerenderKeepingSelection(i);
+      updateTripBar();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (id !== liveReq) return;
+  state.liveStatus.t = new Date(); (state.live._ || (state.live._ = {})).t = Date.now();
+  updateTripBar();
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(function again() {
+    if (!state.trip) return;
+    if (document.hidden || state.tab !== "nearby") { liveTimer = setTimeout(again, 60e3); return; }
+    refreshTrip(true);
+  }, 15 * 60e3);
+}
+document.addEventListener("visibilitychange", () => {             // back to the app after a while: refresh right away
+  const t = state.live?._?.t;
+  if (!document.hidden && state.trip && t && Date.now() - t > 15 * 60e3 && state.tab === "nearby") refreshTrip(true);
+});
+function liveHtml(r) {
+  const L = state.live[rkey(r)] || {}, d = L.details, x = d?.extra || {}, w = L.wx;
+  const bits = [];
+  if (w?.current) {
+    const c = w.current;
+    bits.push(`<span class="wxn">${wxIcon(c.weather_code, 18, !c.is_day)}${Math.round(c.temperature_2m)}° · ${Math.round(c.wind_speed_10m)} km/h</span>`);
+    const snow24 = (w.hourly?.snowfall || []).slice(new Date().getHours(), new Date().getHours() + 24).reduce((a, v) => a + (v || 0), 0);
+    if (snow24 >= 0.5) bits.push(`<span>${ICON.flake} ${snow24 < 1 ? snow24.toFixed(1) : Math.round(snow24)} cm next 24 h</span>`);
+  }
+  const p = priceOf(r);
+  if (p) bits.push(`<span>Day pass ${esc(priceTxt(p))}${p.day.child ? ` · child ${amt(p.day.child)}${p.day.child_to ? "–" + amt(p.day.child_to) : ""} €` : ""}</span>`);
+  const hours = x.hours_today || r.hours;
+  if (hours) bits.push(`<span>${ICON.clock} today ${esc(hours)}</span>`);
+  if (x.avalanche_level != null) bits.push(`<span class="aval l${+x.avalanche_level}">Avalanche ${+x.avalanche_level}</span>`);
+  if (x.last_snowfall) {
+    const days = Math.round((Date.now() - Date.parse(x.last_snowfall)) / 864e5);
+    bits.push(`<span>last snowfall ${days <= 0 ? "today" : days === 1 ? "yesterday" : days + " days ago"}</span>`);
+  }
+  if (x.condition) bits.push(`<span>${esc(x.condition)}</span>`);
+  const waiting = state.liveStatus && !state.liveStatus.t && !d;
+  if (!bits.length && !waiting) return "";
+  return `<div class="t-live">${bits.join("")}${waiting ? `<span class="wait">getting live details…</span>` : ""}</div>`;
+}
+
+// ---------- weather panel: the week at a place, tap a day for hour-by-hour ----------
+const WXP = { lat: null, lon: null, title: "", d: null };
+async function openWeather(lat, lon, title, day = null) {
+  Object.assign(WXP, { lat, lon, title, d: null });
+  $("wxTitle").textContent = title;
+  $("wxBody").innerHTML = `<div class="fcskel" style="height:70px"></div><div class="fcskel" style="height:260px;margin-top:10px"></div>`;
+  showPanel("wxsheet");
+  try {
+    const d = await weather(lat, lon);
+    if (WXP.lat !== lat || WXP.lon !== lon) return;
+    WXP.d = d;
+    const c = d.current;
+    const days = d.daily.time.map((t, k) => {
+      const date = new Date(t + "T12:00:00"), snow = d.daily.snowfall_sum[k] ?? 0, pp = d.daily.precipitation_probability_max?.[k];
+      const sunH = (d.daily.sunshine_duration?.[k] ?? 0) / 3600;
+      return `<button class="wxday" data-k="${k}" aria-expanded="false">
+          <span class="dn">${k === 0 ? "Today" : date.toLocaleDateString(undefined, { weekday: "short" })}<small>${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small></span>
+          ${wxIcon(d.daily.weather_code[k], 30)}
+          <span class="mid">${esc(wxText(d.daily.weather_code[k]))}${snow >= 0.1 ? ` · <b>${snow < 1 ? snow.toFixed(1) : Math.round(snow)} cm snow</b>` : ""}<br>
+            ${pp != null ? `${pp}% chance of rain/snow · ` : ""}wind up to ${Math.round(d.daily.wind_speed_10m_max[k])} km/h · ${sunH.toFixed(1)} h sun</span>
+          <span class="tt">${Math.round(d.daily.temperature_2m_max[k])}° <span>${Math.round(d.daily.temperature_2m_min[k])}°</span></span>
+        </button><div class="wxmore" id="wxm${k}" hidden></div>`;
+    }).join("");
+    $("wxBody").innerHTML = `<div class="wxnow">${wxIcon(c.weather_code, 52, !c.is_day)}<span class="t">${Math.round(c.temperature_2m)}°</span>
+        <span class="d"><b>${esc(wxText(c.weather_code))}</b><br>feels ${Math.round(c.apparent_temperature)}° · ${windArrow(c.wind_direction_10m, 12)} ${Math.round(c.wind_speed_10m)} km/h from ${compass(c.wind_direction_10m)}<br>forecast for ${Math.round(d.elevation)} m · Open-Meteo</span></div>
+      <div>${days}</div>`;
+    $("wxBody").querySelectorAll(".wxday").forEach(b => b.addEventListener("click", () => toggleDay(+b.dataset.k)));
+    if (day != null) toggleDay(day, true);
+  } catch (e) {
+    $("wxBody").innerHTML = `<div class="warn">Weather unavailable (${esc(e.message)}).</div>`;
+  }
+}
+const HOURLY = new Map();
+async function dayHours(lat, lon, date) {
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${date}`, hit = HOURLY.get(key);
+  if (hit && Date.now() - hit.t < 30 * 60e3) return hit.d;
+  const qs = new URLSearchParams({
+    latitude: lat, longitude: lon, timezone: "auto", start_date: date, end_date: date, wind_speed_unit: "kmh",
+    hourly: "temperature_2m,weather_code,precipitation_probability,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,freezing_level_height,visibility,is_day",
+    daily: "sunrise,sunset,uv_index_max,sunshine_duration,precipitation_sum,snowfall_sum,wind_gusts_10m_max",
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${qs}`);
+  if (!res.ok) throw new Error(`weather ${res.status}`);
+  const d = await res.json();
+  HOURLY.set(key, { t: Date.now(), d });
+  return d;
+}
+async function toggleDay(k, scroll) {
+  const btn = $("wxBody").querySelector(`.wxday[data-k="${k}"]`), box = $(`wxm${k}`);
+  if (!btn || !box) return;
+  const open = btn.getAttribute("aria-expanded") !== "true";
+  btn.setAttribute("aria-expanded", String(open)); box.hidden = !open;
+  if (!open) return;
+  if (scroll) setTimeout(() => btn.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }), 50);
+  if (box.dataset.done) return;
+  box.innerHTML = `<div class="fcskel" style="height:96px"></div>`;
+  try {
+    const date = WXP.d.daily.time[k], h = await dayHours(WXP.lat, WXP.lon, date);
+    const H = h.hourly, D = h.daily;
+    const nowH = new Date().getHours(), today = k === 0;
+    const cells = H.time.map((t, j) => ({ j, hr: +t.slice(11, 13) })).filter(o => o.hr >= 6 && o.hr <= 21 && (!today || o.hr >= nowH - 1))
+      .map(({ j, hr }) => {
+        const sn = H.snowfall[j] || 0, pr = H.precipitation[j] || 0, pp = H.precipitation_probability?.[j];
+        const wet = sn >= 0.1 ? `${sn < 1 ? sn.toFixed(1) : Math.round(sn)} cm` : pr >= 0.1 ? `${pr.toFixed(1)} mm` : pp ? `${pp}%` : "";
+        return `<div class="hr"><div class="h">${hr}:00</div>${wxIcon(H.weather_code[j], 26, !H.is_day[j])}<div class="t">${Math.round(H.temperature_2m[j])}°</div>
+          <div class="p">${wet}</div><div>${windArrow(H.wind_direction_10m[j], 10)} ${Math.round(H.wind_speed_10m[j])}</div></div>`;
+      }).join("");
+    const fl = H.freezing_level_height.filter(v => v != null), vis = H.visibility.filter(v => v != null);
+    const tm = iso => iso ? iso.slice(11, 16) : "–";
+    const facts = [
+      `<span>Sun <b>${tm(D.sunrise[0])}–${tm(D.sunset[0])}</b></span>`,
+      `<span><b>${((D.sunshine_duration[0] || 0) / 3600).toFixed(1)} h</b> sunshine</span>`,
+      D.uv_index_max[0] != null && `<span>UV <b>${Math.round(D.uv_index_max[0])}</b></span>`,
+      `<span>Gusts up to <b>${Math.round(D.wind_gusts_10m_max[0] || 0)} km/h</b></span>`,
+      fl.length && `<span>Freezing level <b>${Math.round(Math.min(...fl) / 100) * 100}–${Math.round(Math.max(...fl) / 100) * 100} m</b></span>`,
+      (D.snowfall_sum[0] || 0) >= 0.1 && `<span>Snow <b>${(D.snowfall_sum[0]).toFixed(1)} cm</b></span>`,
+      vis.length && Math.min(...vis) < 1000 && `<span>Fog: visibility down to <b>${Math.round(Math.min(...vis))} m</b></span>`,
+    ].filter(Boolean).join("");
+    box.innerHTML = `<div class="hours">${cells || `<div class="hr" style="grid-column:span 4">No more hours today</div>`}</div><div class="wxfacts">${facts}</div>`;
+    box.dataset.done = "1";
+  } catch (e) { box.innerHTML = `<div class="warn">Hourly forecast unavailable (${esc(e.message)}).</div>`; }
 }
 
 // ---------- tabs ----------
@@ -1375,6 +1814,7 @@ function ticket(r, i) {
     `<span class="pill ${k}">${label[k]}</span>`,
     r.hours && `<span>${ICON.clock}${esc(r.hours)}</span>`,
     r.night && r.night !== "closed" && `<span>${ICON.moon}night ${esc(r.night)}</span>`,
+    priceOf(r) && `<span class="price" title="Day pass, adult">${esc(priceTxt(priceOf(r)))}</span>`,
   ].filter(Boolean).join("");
   return `
   <div class="ticket ${k === "closed" || k === "unknown" ? "closed" : ""}" data-i="${i}" style="--d:${Math.min(i, 12) * 0.045}s">
@@ -1393,9 +1833,12 @@ function ticket(r, i) {
       ${r.lat != null ? `<button class="navlink" data-nav="${i}">${NAV_ICON(13)}Navigate</button>` : ""}
       <span>${esc(r.source.replace(/\+/g, " + "))}${updated ? " · " + updated : ""}</span>
     </div>
+    ${state.trip && state.tab === "nearby" ? liveHtml(r) : ""}
     ${r.warnings.map(w => `<div class="warn" style="padding:0 14px 10px">${esc(w)}</div>`).join("")}
   </div>`;
 }
+// re-draw every ticket on screen in place (prices or live details arrived)
+function refreshTickets() { document.querySelectorAll(".ticket[data-i]").forEach(el => rerenderKeepingSelection(+el.dataset.i)); }
 
 // ---------- detail card ----------
 function openDetail(i) {
@@ -1473,7 +1916,8 @@ function openDetail(i) {
     $("dNow").innerHTML = `${wxIcon(c.weather_code, 36, !c.is_day)}<span class="t">${Math.round(c.temperature_2m)}°</span>
       <span>${esc(wxText(c.weather_code))} · feels ${Math.round(c.apparent_temperature)}°<br>
       ${windArrow(c.wind_direction_10m, 12)} ${Math.round(c.wind_speed_10m)} km/h from ${compass(c.wind_direction_10m)} · forecast for ${Math.round(d.elevation)} m</span>`;
-    $("dFc").innerHTML = forecastHtml(d, "7-day forecast at the resort", "powder = 5+ cm new snow · bluebird = clear & sunny");
+    $("dFc").innerHTML = forecastHtml(d, "7-day forecast at the resort", "tap a day for hour by hour");
+    $("dFc").querySelectorAll(".day").forEach(el => el.addEventListener("click", () => openWeather(r.lat, r.lon, r.name, +el.dataset.k)));
   }).catch(e => {
     if (state.selected !== want) return;
     $("dNow").innerHTML = `<span>Weather unavailable (${esc(e.message)}).</span>`; $("dFc").innerHTML = "";
@@ -1560,12 +2004,12 @@ function fillDetailRoute(i, d) {
 function closeDetail() {
   const det = $("detail");
   det.hidden = true; det.style.transform = ""; det.style.transition = "";
-  if ($("settings").hidden) $("scrim").hidden = true;
+  if (!openPanelId()) $("scrim").hidden = true;
   dropMiniMap(); lockScroll();
 }
 // phones: while a sheet is open the list behind it must not scroll
 function lockScroll() {
-  const open = phone() && (!$("detail").hidden || !$("settings").hidden);
+  const open = phone() && (!$("detail").hidden || !!openPanelId());
   document.documentElement.classList.toggle("locked", open);
 }
 
@@ -1718,7 +2162,7 @@ function applyTheme() {
   const pref = store.get("theme", "auto");
   const dark = pref === "dark" || (pref === "auto" && darkMQ.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#0a1525" : "#5fb1ec";
+  document.querySelector('meta[name="theme-color"]').content = state.trip ? (dark ? "#150b09" : "#ff7a3c") : (dark ? "#0a1525" : "#5fb1ec");
   syncSettings();
 }
 darkMQ.addEventListener?.("change", applyTheme);
@@ -1732,26 +2176,74 @@ function syncSettings() {
   mark("segMap", store.get("basemap", "terrain"));
   mark("segNav", store.get("navapp", "auto"));
 }
-function openSettings() {
-  closeDetail();
-  const st = $("settings"); st.style.transform = ""; st.style.transition = ""; st.style.animation = "";
-  st.hidden = false; st.scrollTop = 0; $("gearBtn").setAttribute("aria-expanded", "true");
+// three panels share one behaviour: Settings and Filters (dropdowns on desktop), Weather (on top of a resort sheet)
+const PANELS = { wxsheet: null, filters: "filterBtn", settings: "gearBtn" };
+const openPanelId = () => Object.keys(PANELS).find(id => !$(id).hidden) || null;
+function showPanel(id) {
+  for (const other of Object.keys(PANELS)) if (other !== id && !$(other).hidden) hidePanel(other);
+  const st = $(id); st.style.transform = ""; st.style.transition = ""; st.style.animation = "";
+  st.hidden = false; st.scrollTop = 0;
+  if (PANELS[id]) $(PANELS[id]).setAttribute("aria-expanded", "true");
   if (phone()) $("scrim").hidden = false;
-  syncSettings(); lockScroll();
-}
-function closeSettings() {
-  $("settings").hidden = true; $("gearBtn").setAttribute("aria-expanded", "false");
-  if ($("detail").hidden) $("scrim").hidden = true;
   lockScroll();
 }
+function hidePanel(id) {
+  $(id).hidden = true;
+  if (PANELS[id]) $(PANELS[id]).setAttribute("aria-expanded", "false");
+  if ($("detail").hidden && !openPanelId()) $("scrim").hidden = true;
+  lockScroll();
+}
+function openSettings() { closeDetail(); syncSettings(); showPanel("settings"); }
+function closeSettings() { hidePanel("settings"); }
 $("gearBtn").addEventListener("click", () => $("settings").hidden ? openSettings() : closeSettings());
+const openHomeWeather = () => { if (state.home) openWeather(state.home[0], state.home[1], `Weather at ${state.homeLabel}`); };
+$("wxchip").addEventListener("click", openHomeWeather);
+$("wxchip").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openHomeWeather(); } });
+$("wxClose").addEventListener("click", () => hidePanel("wxsheet"));
+// filters
+$("filterBtn").addEventListener("click", () => { if ($("filters").hidden) { closeDetail(); syncFilters(); showPanel("filters"); } else hidePanel("filters"); });
+$("filtClose").addEventListener("click", () => hidePanel("filters"));
+$("tripBtn").addEventListener("click", () => setTrip(!state.trip));
+$("fchips").addEventListener("click", e => {
+  const b = e.target.closest(".fchip");
+  if (!b) return;
+  const k = b.dataset.clear;
+  if (k && e.target.closest(".clr")) {
+    if (k === "maxmin") { $("maxmin").value = "0"; load(); return; }
+    if (k === "closed") { $("closed").checked = false; load(); return; }
+    FX[k] = FDEF[k]; if (k === "countries") FX.countries = [];
+    filtersChanged(); return;
+  }
+  closeDetail(); syncFilters(); showPanel("filters");
+});
+$("segSort").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { FX.sort = v; filtersChanged(); } });
+$("segTrip").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { FX.tripKm = +v; saveFx(); syncFilters(); renderFbar(); if (state.trip) load(); } });
+$("fCountries").addEventListener("click", e => {
+  const c = e.target.closest("[data-c]")?.dataset.c;
+  if (!c) return;
+  FX.countries = FX.countries.includes(c) ? FX.countries.filter(x => x !== c) : [...FX.countries, c];
+  filtersChanged();
+});
+$("fPrice").addEventListener("change", () => { FX.maxPrice = +$("fPrice").value; filtersChanged(); });
+$("fPriceUnknown").addEventListener("change", () => { FX.priceUnknown = $("fPriceUnknown").checked; filtersChanged(); });
+$("fSnow").addEventListener("change", () => { FX.minSnow = +$("fSnow").value; filtersChanged(); });
+$("fNight").addEventListener("change", () => { FX.night = $("fNight").checked; filtersChanged(); });
+$("fReset").addEventListener("click", () => {
+  FX = { ...FDEF, tripKm: FX.tripKm };
+  const reload = +$("maxmin").value || $("closed").checked || $("radius").value !== "250";
+  $("maxmin").value = "0"; $("closed").checked = false; $("radius").value = "250";
+  filtersChanged(); if (reload) load();
+});
 $("setClose").addEventListener("click", closeSettings);
 $("navRow").hidden = !NATIVE;                                   // choosing a nav app only matters in the app
 $("segTheme").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { store.set("theme", v); applyTheme(); } });
 $("segMap").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { setBasemap(v); syncSettings(); } });
 $("segNav").addEventListener("click", e => { const v = e.target.closest("button")?.dataset.v; if (v) { store.set("navapp", v); syncSettings(); } });
-document.addEventListener("click", e => {                       // desktop: click outside closes the panel
-  if (!phone() && !$("settings").hidden && !e.target.closest("#settings, #gearBtn")) closeSettings();
+document.addEventListener("click", e => {                       // desktop: click outside closes a panel
+  if (phone()) return;
+  if (!$("settings").hidden && !e.target.closest("#settings, #gearBtn")) closeSettings();
+  if (!$("filters").hidden && !e.target.closest("#filters, #filterBtn, .fchip, #fbar")) hidePanel("filters");
+  if (!$("wxsheet").hidden && !e.target.closest("#wxsheet, #wxchip, .fc .day")) hidePanel("wxsheet");
 });
 
 // ---------- first launch: explain, then ask for location ----------
@@ -1812,6 +2304,8 @@ function sheetSwipe(sheet, close) {
 }
 sheetSwipe($("detail"), () => { closeDetail(); if (!mapOpen()) select(null); });
 sheetSwipe($("settings"), () => closeSettings());
+sheetSwipe($("filters"), () => hidePanel("filters"));
+sheetSwipe($("wxsheet"), () => hidePanel("wxsheet"));
 
 // ---------- swipe actions: what tearing a ticket off does (set in Settings) ----------
 function rkey(r) { return r ? r.slug : ""; }
@@ -2100,14 +2594,14 @@ $("addrForm").addEventListener("submit", e => {
 ["radius", "maxmin", "closed"].forEach(id => $(id).addEventListener("change", load));
 addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!$("settings").hidden) closeSettings();
+  if (openPanelId()) hidePanel(openPanelId());
   else if (!$("detail").hidden) { closeDetail(); if (!mapOpen()) select(null); }
   else if (mapOpen()) closeMap();
 });
 $("mapFab").addEventListener("click", () => openMap());
 $("mapBack").addEventListener("click", closeMap);
 $("scrim").addEventListener("click", () => {
-  if (!$("settings").hidden) { closeSettings(); return; }
+  if (openPanelId()) { hidePanel(openPanelId()); return; }
   closeDetail(); if (!mapOpen()) select(null);
 });
 $("scrim").addEventListener("touchmove", e => e.preventDefault(), { passive: false });
@@ -2130,7 +2624,7 @@ if (NATIVE) {
   });
   // Android back button: resort sheet -> map view -> leave the app
   CAP.Plugins.App?.addListener("backButton", () => {
-    if (!$("settings").hidden) closeSettings();
+    if (openPanelId()) hidePanel(openPanelId());
     else if (!$("detail").hidden) { closeDetail(); if (!mapOpen()) select(null); }
     else if (mapOpen()) closeMap();
     else CAP.Plugins.App.exitApp();
@@ -2140,7 +2634,8 @@ if (NATIVE) {
 const f = store.get("filters", null);
 if (f) { $("radius").value = f.radius; $("maxmin").value = f.maxmin; $("closed").checked = f.closed; }
 const saved = store.get("home", null);
-syncSettings();
+state.trip = store.get("trip", false);
+syncSettings(); renderFbar(); applyTripLook(); loadPriceBook();
 state.tab = store.get("tab", "nearby"); updateTabCounts();
 (async () => {
   const allowed = await locationAllowed();

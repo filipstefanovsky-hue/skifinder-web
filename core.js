@@ -753,6 +753,7 @@
     },
     route(from, to) { return route(from, to); },
     details(refs) { return details(refs || {}); },
+    clearCache() { mem.clear(); },             // "On a ski trip" refresh: read the sources again
     setWebOnly(v) { webOnly = !!v; },
     get webOnly() { return webOnly; },
     _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
