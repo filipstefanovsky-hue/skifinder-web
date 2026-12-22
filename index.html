@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#5fb1ec">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%235fb1ec'/%3E%3Ccircle cx='29' cy='11' r='6.5' fill='%23ffc93c'/%3E%3Cpath d='M3 34 L15 15 Q16.5 13 18 15 L23 22 L26 18 Q27.5 16 29 18 L37 34Z' fill='%230f4c8a'/%3E%3Cpath d='M12.2 19.2 L15 15 Q16.5 13 18 15 L20.6 18.6 L18.4 17.6 L16.6 19.6 L14.6 18Z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%235fb1ec'/%3E%3Ccircle cx='29' cy='11' r='6.5' fill='%23ffc93c'/%3E%3Cpath d='M3 34 L15 15 Q16.5 13 18 15 L23 22 L26 18 Q27.5 16 29 18 L37 34Z' fill='%230f4c8a'/%3E%3Cpath d='M12.2 19.2 L15 15 Q16.5 13 18 15 L20.6 18.6 L18.4 17.6 L16.6 19.6 L14.6 18Z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
   (function () {          /* pick light/dark before anything is drawn */
     var pref = "auto";
@@ -29,6 +31,8 @@
       999px  small round things: status pills, bar ends, location dot
   */
   :root {
+    --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));        /* status bar */
+    --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));  /* gesture / navigation bar */
     --ink: #12355b; --ink-2: #3d5a7a; --muted: #6f87a1; --line: #dce8f3;
     --snow: #f5f9fd; --snow-2: #eaf3fb; --white: #fff;
     --sky: #5fb1ec; --ice: #3a8fd6; --deep: #0f4c8a;
@@ -100,9 +104,21 @@
   #hero { position: relative; height: 178px; overflow: hidden; color: var(--ink); }
   #hero canvas, #hero .hills { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #hero .hills { top: auto; height: 74px; }
+  /* night skiing: floodlights along the ridge, each with a cone of light down the slope */
+  #hero .lights { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; pointer-events: none; z-index: 1; display: none; }
+  #hero.nightski .lights { display: block; }
+  .lamp { position: absolute; width: 3px; height: 12px; margin-left: -1.5px; background: #6b7d93; border-radius: 1px; transform: translateY(-100%); }
+  .lamp::before { content: ""; position: absolute; left: 50%; top: -3px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 999px;
+                  background: #fff6cf; box-shadow: 0 0 6px 2px rgba(255, 226, 140, .95), 0 0 18px 6px rgba(255, 210, 110, .45);
+                  animation: lampOn .6s ease-out both, flicker 4s ease-in-out infinite; animation-delay: var(--d), calc(var(--d) + .6s); }
+  .lamp::after { content: ""; position: absolute; left: 50%; top: 2px; width: 46px; height: 34px; margin-left: -23px;
+                 background: radial-gradient(ellipse at 50% 0, rgba(255, 228, 150, .45), rgba(255, 228, 150, 0) 70%);
+                 clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%); animation: lampOn .8s ease-out both; animation-delay: var(--d); }
+  @keyframes lampOn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes flicker { 0%, 100% { opacity: 1; } 47% { opacity: .82; } 50% { opacity: 1; } }
   #fx { pointer-events: none; }
   .skier { position: absolute; bottom: 30px; left: 71%; width: 46px; height: 34px; }
-  .hero-in { position: relative; z-index: 2; height: 100%; padding: calc(14px + env(safe-area-inset-top)) 18px 0; display: flex; flex-wrap: wrap;
+  .hero-in { position: relative; z-index: 2; height: 100%; padding: calc(14px + var(--sat)) 18px 0; display: flex; flex-wrap: wrap;
              align-content: flex-start; gap: 10px 14px; }
   .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
   .brand svg { flex: none; filter: drop-shadow(0 2px 4px rgba(15, 76, 138, .25)); }
@@ -140,6 +156,23 @@
   }
   .shead { display: flex; align-items: center; margin-bottom: 4px; }
   .shead h2 { margin: 0; font-size: 18px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slider .sl-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .slider output { font: 700 18px/1 var(--sign); color: var(--ice); }
+  .slider .sl-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 700; margin-top: -4px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px;
+    background: linear-gradient(90deg, var(--ice) var(--fill, 50%), var(--inset-2) var(--fill, 50%)); }
+  input[type=range]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--inset-2); }
+  input[type=range]::-moz-range-progress { height: 8px; border-radius: 999px; background: var(--ice); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 999px;
+    background: var(--card); border: 3px solid var(--ice); box-shadow: 0 2px 6px rgba(15, 50, 90, .3); }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 999px; background: var(--card); border: 3px solid var(--ice); }
+  input[type=range]:focus { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ice) 30%, transparent), 0 2px 6px rgba(15, 50, 90, .3); }
+  input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ice) 30%, transparent); }
+  .snowpick { display: flex; align-items: flex-end; gap: 10px; }
+  #snowHill { width: 92px; height: 43px; flex: none; overflow: visible; }
+
   .ghostbtn { height: 34px; padding: 0 14px; border-radius: var(--r-press); border: 1px solid var(--card-line); background: var(--inset); color: var(--ink); font-weight: 800; font-size: 13px; }
   .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .srow label, .srow .lbl { font-weight: 800; font-size: 13.5px; }
@@ -180,7 +213,7 @@
   #suggest .credit { padding: 4px 10px 2px; font-size: 10px; color: var(--muted); text-align: right; }
 
   /* undo bar */
-  #toast { position: fixed; z-index: 990; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+  #toast { position: fixed; z-index: 990; left: 50%; bottom: calc(86px + var(--sab)); transform: translateX(-50%) translateY(20px);
            display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; border-radius: 12px; max-width: calc(100vw - 32px);
            background: #12223a; color: #fff; font-size: 13.5px; font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
            opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
@@ -252,6 +285,10 @@
   .fbar .fbtn .badge:empty { display: none; }
   .fbar .fchip { background: var(--inset); box-shadow: none; font-weight: 700; color: var(--ink-2); padding: 0 10px; }
   .fbar .fchip.on { color: var(--ink); border-color: var(--ice); }
+  .fbar .fchip.toggle { padding: 0 4px; gap: 0; }
+  .fbar .tg { display: inline-flex; gap: 2px; }
+  .fbar .tg i { font-style: normal; padding: 4px 9px; border-radius: 999px; color: var(--muted); transition: background .15s, color .15s; }
+  .fbar .tg i.sel { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(15, 50, 90, .18); }
   .fbar .fchip .clr { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; border-radius: 999px; background: var(--card-line); font-size: 12px; line-height: 1; }
   .tripbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: var(--r-hold);
              background: var(--trip-bg); border: 1px solid var(--trip); color: var(--ink); font-size: 12.5px; font-weight: 700; }
@@ -316,8 +353,10 @@
   .fchead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
   .fchead b { font-size: 13px; }
   .fchead span { font-size: 11.5px; color: var(--muted); }
-  .fc { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; overflow-x: auto; padding-top: 8px; }
-  .day { text-align: center; padding: 6px 2px 7px; border-radius: 10px; background: var(--inset); position: relative; }
+  .fc { display: grid; grid-template-columns: repeat(7, minmax(52px, 1fr)); gap: 6px; overflow-x: auto; padding: 10px 2px 4px; scrollbar-width: thin; }
+  .day { text-align: center; padding: 9px 4px 9px; border-radius: 10px; background: var(--inset); position: relative; display: grid; justify-items: center; gap: 3px; }
+  #detail .fcbox { padding: 12px 12px 10px; }
+  #detail .fchead { margin-bottom: 4px; }
   .day.today { background: var(--inset-2); }
   .day .dn { font-size: 11px; font-weight: 800; color: var(--ink-2); text-transform: uppercase; letter-spacing: .4px; }
   .day svg { display: block; margin: 3px auto 1px; }
@@ -342,13 +381,17 @@
   .ticket:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(18,53,91,.07), 0 10px 24px rgba(18,53,91,.12); }
   .ticket.sel { border-color: var(--sky); box-shadow: 0 0 0 1px var(--sky), 0 0 0 5px rgba(95, 177, 236, .22), var(--shadow); }
   .ticket.closed { filter: saturate(.25); opacity: .72; }
-  /* punched notches on the perforation line */
-  .ticket .perf { position: relative; height: 0; border-top: 2px dashed var(--line); margin: 0 14px; }
+  /* punched notches: each half of the ticket carries its own half of the cut-out, so a torn-off top keeps its bite */
+  .ticket .perf { position: relative; z-index: 3; height: 0; border-top: 2px dashed var(--line); margin: 0 14px; }
   .ticket .perf::before, .ticket .perf::after { content: ""; position: absolute; top: -10px; width: 18px; height: 18px;
-            border-radius: 999px; background: var(--page); box-shadow: inset 0 0 0 1px var(--card-line);
-            clip-path: inset(0 0 0 0); }
-  .ticket .perf::before { left: -24px; clip-path: inset(0 0 0 50%); }   /* only the half inside the card */
-  .ticket .perf::after { right: -24px; clip-path: inset(0 50% 0 0); }
+            border-radius: 999px; background: var(--page); box-shadow: inset 0 0 0 1px var(--card-line); }
+  .ticket .perf::before { left: -24px; clip-path: inset(50% 0 0 50%); }   /* lower half, inside the card */
+  .ticket .perf::after { right: -24px; clip-path: inset(50% 50% 0 0); }
+  .t-top::before { content: ""; position: absolute; z-index: 4; left: -10px; right: -10px; bottom: -10px; height: 18px; pointer-events: none;
+            background:
+              radial-gradient(circle at 9px 9px, var(--page) 8px, var(--card-line) 8px 9px, transparent 9.5px) left top / 18px 18px no-repeat,
+              radial-gradient(circle at 9px 9px, var(--page) 8px, var(--card-line) 8px 9px, transparent 9.5px) right top / 18px 18px no-repeat;
+            clip-path: inset(0 10px 50% 10px); }                              /* upper halves, inside the card */
   .t-top { position: relative; z-index: 2; display: flex; gap: 10px; padding: 11px 14px 10px; align-items: flex-start;
            background: var(--card); border-radius: var(--r-hold) var(--r-hold) 0 0; transform-origin: 0% 100%; }
   .ticket { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -509,16 +552,20 @@
 
   /* phone-only controls (hidden on desktop) */
   .mapbar { display: none; position: absolute; z-index: 800; top: 0; left: 0; right: 0;
-            padding: calc(10px + env(safe-area-inset-top)) 12px 10px; align-items: center; gap: 10px;
+            padding: calc(10px + var(--sat)) 12px 10px; align-items: center; gap: 10px;
             background: var(--bar);
             backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 1px 0 var(--line); }
   .mapbar .back { display: inline-flex; align-items: center; gap: 6px; }
   .mapbar .ttl { font-weight: 800; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mapbar .ttl small { display: block; font-weight: 600; font-size: 12px; color: var(--muted); }
-  #mapFab { display: none; position: fixed; z-index: 850; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom));
+  #mapFab { display: none; position: fixed; z-index: 850; right: 16px; bottom: calc(18px + var(--sab));
             height: 52px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; align-items: center; gap: 8px;
             font: 800 15px var(--font); color: #fff; background: linear-gradient(180deg, #4aa3ec, var(--deep));
             box-shadow: 0 6px 18px rgba(15, 76, 138, .35); transition: opacity .2s, transform .2s; }
+  #sbar { position: fixed; z-index: 945; top: 0; left: 0; right: 0; height: var(--sat); pointer-events: none;
+          background: var(--bar); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+          opacity: 0; transition: opacity .2s; }
+  body.scrolled #sbar { opacity: 1; }
   #scrim { display: none; position: fixed; inset: 0; z-index: 955; background: var(--scrim);
            backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
   .dmini { display: none; position: relative; height: 200px; margin: -2px -16px 12px; overflow: hidden;
@@ -566,21 +613,21 @@
     .controls { max-width: none; }
     #settings, .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 86dvh;
                 border-radius: var(--r-float) var(--r-float) 0 0; border-width: 1px 0 0;
-                padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
+                padding: 8px 16px calc(18px + var(--sab)); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
     .panel .shead { top: -8px; margin: 0 -16px 4px; padding: 6px 16px 8px; }
     .rhandle .rlabel { padding: 10px 15px 10px 11px; font-size: 16px; gap: 7px; }    /* big enough for a thumb */
     .rlabel .grip { width: 10px; height: 16px; }
     #settings::before, .panel::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px; background: var(--card-line); margin: 0 auto 8px; }
     html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
     #detail, #settings, .panel { overscroll-behavior: contain; }
-    .hero-in { padding: calc(12px + env(safe-area-inset-top)) 12px 0; }
-    #side { padding-bottom: env(safe-area-inset-bottom); }
+    .hero-in { padding: calc(12px + var(--sat)) 12px 0; }
+    #side { padding-bottom: var(--sab); }
     #wxchip { order: 3; }
 
     main { display: block; }
     #side { border-right: 0; }
-    #sideScroll { overflow: visible; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-    .tabs { top: 0; margin-top: -12px; }
+    #sideScroll { overflow: visible; padding-bottom: calc(96px + var(--sab)); }
+    .tabs { top: var(--sat); margin-top: -12px; }
 
     /* map = its own full-screen view, slides in from the right */
     #mapwrap { position: fixed; inset: 0; z-index: 900; background: var(--map-bg);
@@ -590,8 +637,8 @@
     body.map-open { overflow: hidden; }
     #map { position: absolute; inset: 0; height: auto; }
     .mapbar { display: flex; }
-    .leaflet-top { top: calc(58px + env(safe-area-inset-top)); }
-    .leaflet-bottom.leaflet-right { bottom: env(safe-area-inset-bottom); }
+    .leaflet-top { top: calc(58px + var(--sat)); }
+    .leaflet-bottom.leaflet-right { bottom: var(--sab); }
 
     /* round Map button, bottom right */
     body.has-data #mapFab { display: inline-flex; }
@@ -600,7 +647,7 @@
     /* resort details = sheet sliding up from the bottom, over list or map */
     #detail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; z-index: 960;
               max-height: 86dvh; margin: 0; border-radius: var(--r-float) var(--r-float) 0 0;
-              padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--card);
+              padding: 8px 16px calc(16px + var(--sab)); background: var(--card);
               border: 0; border-top: 1px solid var(--card-line);
               box-shadow: 0 -2px 0 rgba(95, 177, 236, .35), 0 -14px 44px rgba(10, 30, 60, .35); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
     #detail::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px;
@@ -629,6 +676,7 @@
     <path d="M0 52 C 180 26, 300 30, 470 46 S 760 62, 930 40 S 1210 22, 1440 44 L1440 74 L0 74Z" fill="var(--hill2)"/>
     <path d="M0 62 C 220 48, 420 50, 640 60 S 1080 70, 1440 56 L1440 74 L0 74Z" fill="var(--page)"/>
   </svg>
+  <div class="lights" id="lights" aria-hidden="true"></div>
   <svg class="skier" viewBox="0 0 46 34" aria-hidden="true">
     <!-- carving trail -->
     <path d="M2 31 C 9 28, 13 32, 20 29" stroke="#bcd7ee" stroke-width="2" fill="none" stroke-linecap="round"/>
@@ -699,6 +747,7 @@
   </section>
 </main>
 <div id="scrim" hidden></div>
+<div id="sbar" aria-hidden="true"></div>
 <div id="suggest" hidden role="listbox" aria-label="Suggestions"></div>
 <div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 <aside id="settings" hidden aria-label="Settings">
@@ -722,31 +771,29 @@
 </aside>
 <aside id="filters" class="panel" hidden aria-label="Filters">
   <div class="shead"><h2>Filters</h2><button class="x" id="filtClose" aria-label="Close">×</button></div>
-  <div class="srow"><label for="radius">Search within</label>
-    <select id="radius">
-      <option value="100">100 km</option><option value="150">150 km</option>
-      <option value="250" selected>250 km</option><option value="400">400 km</option>
-      <option value="600">600 km</option>
-    </select></div>
-  <div class="srow"><label for="maxmin">Max drive</label>
-    <select id="maxmin">
-      <option value="0" selected>any</option><option value="45">45 min</option>
-      <option value="60">1 h</option><option value="90">1 h 30</option>
-      <option value="120">2 h</option><option value="180">3 h</option>
-    </select></div>
+  <div class="srow col slider"><div class="sl-top"><label for="radius">Search within</label><output id="radiusOut">250 km</output></div>
+    <input type="range" id="radius" min="5" max="600" step="5" value="250"></div>
+  <div class="srow col slider"><div class="sl-top"><label for="maxmin">Drive up to</label><output id="maxminOut">any</output></div>
+    <input type="range" id="maxmin" min="15" max="255" step="15" value="255"><div class="sl-ends"><span>15 min</span><span>any</span></div></div>
   <div class="srow"><label for="closed">Show closed resorts</label>
     <label class="switch"><input id="closed" type="checkbox"><span></span></label></div>
   <div class="srow col"><span class="lbl">Sort by</span>
     <div class="seg" id="segSort"><button data-v="drive">Closest</button><button data-v="snow">Most snow</button><button data-v="price">Cheapest</button><button data-v="lifts">Most lifts</button></div></div>
   <div class="srow col"><span class="lbl">Countries</span><div class="chips" id="fCountries"></div><small>None picked means every country.</small></div>
-  <div class="srow"><label for="fPrice">Day pass up to</label>
-    <select id="fPrice"><option value="0">any price</option><option value="25">25 €</option><option value="35">35 €</option>
-      <option value="45">45 €</option><option value="55">55 €</option><option value="70">70 €</option></select></div>
+  <div class="srow col slider"><div class="sl-top"><label for="fPrice">Day pass up to</label><output id="fPriceOut">any price</output></div>
+    <input type="range" id="fPrice" min="15" max="85" step="5" value="85"><div class="sl-ends"><span>15 €</span><span>any</span></div></div>
   <div class="srow" id="fPriceUnknownRow"><label for="fPriceUnknown">Keep resorts with no price list</label>
     <label class="switch"><input id="fPriceUnknown" type="checkbox" checked><span></span></label></div>
-  <div class="srow"><label for="fSnow">Snow at least</label>
-    <select id="fSnow"><option value="0">any</option><option value="20">20 cm</option><option value="40">40 cm</option>
-      <option value="60">60 cm</option><option value="100">100 cm</option></select></div>
+  <div class="srow col slider snowrow"><div class="sl-top"><label for="fSnow">Snow at least</label><output id="fSnowOut">any</output></div>
+    <div class="snowpick">
+      <svg id="snowHill" viewBox="0 0 120 56" aria-hidden="true">
+        <path d="M4 54 L44 14 L50 9 L56 14 L70 28 L80 20 L85 16 L90 20 L118 54Z" fill="var(--deep)" stroke="var(--deep)" stroke-width="2" stroke-linejoin="round"/>
+        <path id="snowCap" d="" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M4 54 L44 14 L50 9 L56 14 L70 28 L80 20 L85 16 L90 20 L118 54" fill="none" stroke="var(--deep)" stroke-width="1.2" stroke-linejoin="round" opacity=".55"/>
+        <path id="snowBank" d="" fill="#fff" stroke="var(--card-line)" stroke-width=".8"/>
+        <g id="snowFlakes" fill="#fff" stroke="var(--ice)" stroke-width=".5"></g>
+      </svg>
+      <input type="range" id="fSnow" min="0" max="150" step="10" value="0"></div></div>
   <div class="srow"><label for="fNight">Night skiing</label>
     <label class="switch"><input id="fNight" type="checkbox"><span></span></label></div>
   <div class="srow col"><span class="lbl">“On a ski trip” looks within</span>
@@ -963,8 +1010,9 @@ const scene = {
     this.updateSun(); this.buildClouds(); this.buildPrecip(); this.frame(performance.now(), true);
   },
 
+  forceNight: false,                                   // night-skiing filter: always the night sky
   updateSun() {
-    this.sun = sunPosition(new Date(), this.lat ?? DEFAULT_HOME[0], this.lon ?? DEFAULT_HOME[1]);
+    this.sun = this.forceNight ? { alt: -20, az: 0 } : sunPosition(new Date(), this.lat ?? DEFAULT_HOME[0], this.lon ?? DEFAULT_HOME[1]);
     $("hero").classList.toggle("night", this.sun.alt < -4);
   },
 
@@ -1026,7 +1074,7 @@ const scene = {
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
 
     const isNight = this.sun.alt < -4;
-    if (isNight && this.cover < 90) {
+    if (isNight && (this.cover < 90 || this.forceNight)) {
       const vis = 1 - this.cover / 100;
       for (const s of this.stars) {
         g.globalAlpha = vis * (.45 + .45 * Math.sin(now / 900 + s.p));
@@ -1034,7 +1082,9 @@ const scene = {
       }
       g.globalAlpha = 1;
       // moon high on the opposite side of where the sun went down
-      const mx = W * .22, my = H * .3;
+      // night skiing: in open sky, clear of the title and the search bar (phone: top right; desktop: under the search bar)
+      const wide = W > 860;
+      const mx = this.forceNight ? (wide ? W * .62 : W - 46) : W * .22, my = this.forceNight ? (wide ? 96 : 26) : H * .3;
       g.fillStyle = "rgba(255,244,210,.95)"; g.beginPath(); g.arc(mx, my, 13, 0, 7); g.fill();
       g.fillStyle = top; g.beginPath(); g.arc(mx + 6, my - 4, 11, 0, 7); g.fill();
     }
@@ -1225,7 +1275,7 @@ function drawRadius(radiusKm) {
     title: "Drag to look closer or further",
     icon: L.divIcon({ className: "rhandle", iconSize: [0, 0], html: `<span class="rlabel"><i class="grip" aria-hidden="true"></i><b>${radiusKm}</b> km</span>` }) });
   const maxKm = state.trip ? 150 : 600;
-  const snap = km => clamp(km < 30 ? Math.round(km / 5) * 5 : km < 150 ? Math.round(km / 10) * 10 : Math.round(km / 25) * 25, 5, maxKm);
+  const snap = km => clamp(km < 30 ? Math.round(km / 5) * 5 : Math.round(km / 10) * 10, 5, maxKm);
   let live = radiusKm;
   label.on("dragstart", () => { label.getElement()?.classList.add("dragging"); map.closePopup(); });
   label.on("drag", e => {
@@ -1238,15 +1288,7 @@ function drawRadius(radiusKm) {
     label.setLatLng(topOf(live));
     if (live === radiusKm) return;
     if (state.trip) { FX.tripKm = live; saveFx(); syncFilters(); }
-    else {
-      const sel = $("radius");
-      if (![...sel.options].some(o => +o.value === live)) {        // a radius the list doesn't have yet
-        const o = new Option(`${live} km`, String(live));
-        const after = [...sel.options].find(x => +x.value > live);
-        sel.add(o, after || null);
-      }
-      sel.value = String(live);
-    }
+    else { $("radius").value = String(live); paintSlider($("radius")); }
     load();
   });
   radiusLayer = L.layerGroup([halo, ring, label]).addTo(map);
@@ -1257,9 +1299,9 @@ function drawRadius(radiusKm) {
 async function load() {
   if (!state.home) return;
   const id = ++state.req;
-  store.set("filters", { radius: +$("radius").value, maxmin: $("maxmin").value, closed: $("closed").checked });
+  store.set("filters", { radius: +$("radius").value, maxmin: driveLimit(), closed: $("closed").checked });
   const radius = state.trip ? FX.tripKm : +$("radius").value;
-  const maxMin = state.trip ? 0 : +$("maxmin").value;
+  const maxMin = state.trip ? 0 : driveLimit();
   drawRadius(radius); renderFbar();
   closeDetail();
   if (state.tab === "nearby") setLoading(state.trip ? "Looking around you…" : "Checking lifts, slopes and driving times…");
@@ -1496,6 +1538,9 @@ function rerenderKeepingSelection(i) {
   scrollTo(0, scroll); $("sideScroll").scrollTop = side;
 }
 
+// phones: once the header has scrolled away, a solid strip sits behind the status bar (clock, battery)
+addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > $("hero").offsetHeight - 40), { passive: true });
+
 // ---------- prices for every ticket: the website's daily price file (Snežni telefon + Holidayinfo) ----------
 const PRICE_BOOK_URL = WEB ? "data/details.json" : "https://filipstefanovsky-hue.github.io/skifinder-web/data/details.json";
 let PRICE_BOOK = store.get("pricebook", null);                    // { t, d: { "holidayinfo:krahule": { prices, website } } }
@@ -1539,6 +1584,72 @@ function countryOf(r) {
   return "si";
 }
 
+// sliders: show the value while dragging; the far end of drive time / price means "any"
+const driveLimit = () => +$("maxmin").value >= 255 ? 0 : +$("maxmin").value;
+function paintSlider(el) {
+  const v = +el.value, a = +el.min, b = +el.max;
+  el.style.setProperty("--fill", `${(v - a) / (b - a) * 100}%`);
+  const out = {
+    radius: () => `${v} km`,
+    maxmin: () => v >= 255 ? "any" : fmtMin(v),
+    fPrice: () => v >= 85 ? "any price" : `${v} €`,
+    fSnow: () => v ? `${v} cm` : "any",
+  }[el.id];
+  if (out) $(el.id + "Out").textContent = out();
+  if (el.id === "fSnow") drawSnowHill(v);
+}
+// the little mountain in the snow filter: the snow cap creeps down and the bank at its foot grows with the value
+const HILL = [[4, 54], [44, 14], [50, 9], [56, 14], [70, 28], [80, 20], [85, 16], [90, 20], [118, 54]];
+function drawSnowHill(v) {
+  const t = v / 150;
+  const line = 12 + t * 34;                                       // how far down the mountain the snow reaches
+  // the part of the mountain above the snow line (polygon clipped at y = line), with a wavy lower edge
+  const out = [];
+  for (let k = 0; k < HILL.length; k++) {
+    const a = HILL[k], b = HILL[(k + 1) % HILL.length], ain = a[1] <= line, bin = b[1] <= line;
+    if (ain) out.push(a);
+    if (ain !== bin) { const f = (line - a[1]) / (b[1] - a[1]); out.push([a[0] + f * (b[0] - a[0]), line]); }
+  }
+  let d = "";
+  if (out.length > 2) {
+    d = `M${out[0][0].toFixed(1)} ${out[0][1].toFixed(1)}`;
+    for (let k = 1; k <= out.length; k++) {
+      const a = out[k - 1], b = out[k % out.length];
+      if (a[1] === line && b[1] === line && Math.abs(b[0] - a[0]) > 6) {          // along the snow line: little drifts
+        const n = Math.max(1, Math.round(Math.abs(b[0] - a[0]) / 7)), step = (b[0] - a[0]) / n;
+        for (let j = 1; j <= n; j++) d += ` Q${(a[0] + step * (j - .5)).toFixed(1)} ${(line + (j % 2 ? 3.5 : 1.5)).toFixed(1)} ${(a[0] + step * j).toFixed(1)} ${line.toFixed(1)}`;
+      } else d += ` L${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+    }
+    d += " Z";
+  }
+  $("snowCap").setAttribute("d", d);
+  const h = 1 + t * 12, w = 20 + t * 52;                           // snowbank in front
+  $("snowBank").setAttribute("d", `M${60 - w} 56 Q${60 - w * .55} ${56 - h} 60 ${56 - h * 1.1} Q${60 + w * .55} ${56 - h} ${60 + w} 56 Z`);
+  $("snowFlakes").innerHTML = Array.from({ length: Math.round(t * 9) }, (_, k) =>
+    `<circle cx="${12 + (k * 37) % 100}" cy="${4 + (k * 13) % 26}" r="${1.4 + (k % 3) * .5}"/>`).join("");
+}
+
+// night skiing on: night sky with the moon, and floodlights placed along the back ridge of the hills
+function applyNightLook() {
+  const on = !!FX.night;
+  scene.forceNight = on; scene.updateSun(); scene.frame(performance.now(), true);
+  $("hero").classList.toggle("nightski", on);
+  const box = $("lights");
+  if (!on) { box.innerHTML = ""; return; }
+  if (box.childElementCount) return;
+  const back = document.querySelector("#hero .hills path");           // the back hill, in a 1440 x 74 box
+  const ridge = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  ridge.setAttribute("d", back.getAttribute("d").split(" L1440")[0]); // only its curved top edge
+  ridge.setAttribute("fill", "none"); back.parentNode.appendChild(ridge);
+  const len = ridge.getTotalLength();
+  const spots = [.06, .12, .18, .24, .47, .53, .59, .66, .73, .8];   // two lit runs, left and right
+  const pts = spots.map(f => ridge.getPointAtLength(f * len));
+  ridge.remove();
+  box.innerHTML = pts.map((p, k) => {
+    return `<span class="lamp" style="left:${(p.x / 1440 * 100).toFixed(2)}%;top:${p.y.toFixed(1)}px;--d:${(k * .07).toFixed(2)}s"></span>`;
+  }).join("");
+}
+
 // filters that work on what's loaded (radius, drive time and closed resorts go back to the sources)
 const FDEF = { sort: "drive", countries: [], maxPrice: 0, priceUnknown: true, minSnow: 0, night: false, tripKm: 60 };
 let FX = { ...FDEF, ...store.get("fx", {}) };
@@ -1570,21 +1681,23 @@ function renderFbar() {
   const chips = [];
   const add = (txt, clear, on = true) => chips.push(`<button class="fchip ${on ? "on" : ""}" ${clear ? `data-clear="${clear}"` : ""}>${esc(txt)}${clear ? `<span class="clr" aria-label="Remove">×</span>` : ""}</button>`);
   add(state.trip ? `Within ${fmtKm(FX.tripKm)}` : `Within ${fmtKm(+$("radius").value)}`, null, false);
-  if (!state.trip && +$("maxmin").value) add(`Drive ≤ ${fmtMin(+$("maxmin").value)}`, "maxmin");
-  add($("closed").checked ? "Open and closed" : "Open only", $("closed").checked ? "closed" : null, $("closed").checked);
+  if (!state.trip && driveLimit()) add(`Drive ≤ ${fmtMin(driveLimit())}`, "maxmin");
+  chips.push(`<button class="fchip toggle ${$("closed").checked ? "on" : ""}" data-toggle="closed" title="Tap to switch">
+      <span class="tg"><i class="${$("closed").checked ? "" : "sel"}">Open only</i><i class="${$("closed").checked ? "sel" : ""}">All</i></span></button>`);
   if (FX.countries.length) add(FX.countries.map(c => COUNTRIES[c] || c.toUpperCase()).join(", "), "countries");
   if (FX.maxPrice) add(`Day pass ≤ ${FX.maxPrice} €`, "maxPrice");
   if (FX.minSnow) add(`Snow ≥ ${FX.minSnow} cm`, "minSnow");
   if (FX.night) add("Night skiing", "night");
   if (FX.sort !== "drive") add(`Sorted by ${({ snow: "snow", price: "price", lifts: "lifts open" })[FX.sort]}`, "sort");
   $("fchips").innerHTML = chips.join("");
-  const n = [+$("maxmin").value > 0, $("closed").checked, FX.countries.length, FX.maxPrice, FX.minSnow, FX.night, FX.sort !== "drive"].filter(Boolean).length;
+  const n = [driveLimit() > 0, $("closed").checked, FX.countries.length, FX.maxPrice, FX.minSnow, FX.night, FX.sort !== "drive"].filter(Boolean).length;
   $("fCount").textContent = n || "";
 }
 function syncFilters() {
   const mark = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === String(v)));
   mark("segSort", FX.sort); mark("segTrip", FX.tripKm);
-  $("fPrice").value = FX.maxPrice; $("fPriceUnknown").checked = FX.priceUnknown; $("fSnow").value = FX.minSnow; $("fNight").checked = FX.night;
+  $("fPrice").value = FX.maxPrice || 85; $("fPriceUnknown").checked = FX.priceUnknown; $("fSnow").value = FX.minSnow; $("fNight").checked = FX.night;
+  ["radius", "maxmin", "fPrice", "fSnow"].forEach(id => paintSlider($(id)));
   $("fPriceUnknownRow").hidden = !FX.maxPrice;
   // countries: the ones in the current results (with counts) plus any already picked
   const counts = {};
@@ -1593,7 +1706,7 @@ function syncFilters() {
   $("fCountries").innerHTML = list.length ? list.map(c => `<button class="chip ${FX.countries.includes(c) ? "on" : ""}" data-c="${c}">${esc(COUNTRIES[c] || c.toUpperCase())}${counts[c] ? ` <small>${counts[c]}</small>` : ""}</button>`).join("")
     : `<span class="none">Search first to see the countries nearby.</span>`;
 }
-function filtersChanged() { saveFx(); renderFbar(); syncFilters(); if (state.data && state.tab === "nearby") render(); }
+function filtersChanged() { saveFx(); renderFbar(); syncFilters(); applyNightLook(); if (state.data && state.tab === "nearby") render(); }
 
 // ---------- "On a ski trip": closer resorts, live details on every ticket, refreshed every 15 minutes ----------
 let liveReq = 0, liveTimer = null;
@@ -2240,12 +2353,21 @@ $("wxClose").addEventListener("click", () => hidePanel("wxsheet"));
 $("filterBtn").addEventListener("click", () => { if ($("filters").hidden) { closeDetail(); syncFilters(); showPanel("filters"); } else hidePanel("filters"); });
 $("filtClose").addEventListener("click", () => hidePanel("filters"));
 $("tripBtn").addEventListener("click", () => setTrip(!state.trip));
+// mouse over the chip row: the wheel scrolls it sideways; at either end the page scrolls as usual
+$("fbar").addEventListener("wheel", e => {
+  const bar = $("fbar"), max = bar.scrollWidth - bar.clientWidth;
+  if (max <= 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;      // nothing to scroll, or a trackpad already scrolls sideways
+  const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;                // lines -> pixels (Firefox)
+  if ((d < 0 && bar.scrollLeft <= 0) || (d > 0 && bar.scrollLeft >= max - 1)) return;
+  e.preventDefault(); bar.scrollLeft += d;
+}, { passive: false });
 $("fchips").addEventListener("click", e => {
   const b = e.target.closest(".fchip");
   if (!b) return;
+  if (b.dataset.toggle === "closed") { $("closed").checked = !$("closed").checked; load(); return; }
   const k = b.dataset.clear;
   if (k && e.target.closest(".clr")) {
-    if (k === "maxmin") { $("maxmin").value = "0"; load(); return; }
+    if (k === "maxmin") { $("maxmin").value = "255"; paintSlider($("maxmin")); load(); return; }
     if (k === "closed") { $("closed").checked = false; load(); return; }
     FX[k] = FDEF[k]; if (k === "countries") FX.countries = [];
     filtersChanged(); return;
@@ -2260,14 +2382,15 @@ $("fCountries").addEventListener("click", e => {
   FX.countries = FX.countries.includes(c) ? FX.countries.filter(x => x !== c) : [...FX.countries, c];
   filtersChanged();
 });
-$("fPrice").addEventListener("change", () => { FX.maxPrice = +$("fPrice").value; filtersChanged(); });
+["radius", "maxmin", "fPrice", "fSnow"].forEach(id => $(id).addEventListener("input", () => paintSlider($(id))));
+$("fPrice").addEventListener("change", () => { FX.maxPrice = +$("fPrice").value >= 85 ? 0 : +$("fPrice").value; filtersChanged(); });
 $("fPriceUnknown").addEventListener("change", () => { FX.priceUnknown = $("fPriceUnknown").checked; filtersChanged(); });
 $("fSnow").addEventListener("change", () => { FX.minSnow = +$("fSnow").value; filtersChanged(); });
 $("fNight").addEventListener("change", () => { FX.night = $("fNight").checked; filtersChanged(); });
 $("fReset").addEventListener("click", () => {
   FX = { ...FDEF, tripKm: FX.tripKm };
-  const reload = +$("maxmin").value || $("closed").checked || $("radius").value !== "250";
-  $("maxmin").value = "0"; $("closed").checked = false; $("radius").value = "250";
+  const reload = driveLimit() || $("closed").checked || $("radius").value !== "250";
+  $("maxmin").value = "255"; $("closed").checked = false; $("radius").value = "250";
   filtersChanged(); if (reload) load();
 });
 $("setClose").addEventListener("click", closeSettings);
@@ -2668,10 +2791,11 @@ if (NATIVE) {
 }
 
 const f = store.get("filters", null);
-if (f) { $("radius").value = f.radius; $("maxmin").value = f.maxmin; $("closed").checked = f.closed; }
+if (f) { $("radius").value = f.radius || 250; $("maxmin").value = +f.maxmin ? f.maxmin : 255; $("closed").checked = f.closed; }
 const saved = store.get("home", null);
 state.trip = store.get("trip", false);
-syncSettings(); renderFbar(); applyTripLook(); loadPriceBook();
+syncSettings(); renderFbar(); applyTripLook(); applyNightLook(); loadPriceBook();
+["radius", "maxmin", "fPrice", "fSnow"].forEach(id => paintSlider($(id)));
 state.tab = store.get("tab", "nearby"); updateTabCounts();
 (async () => {
   const allowed = await locationAllowed();
