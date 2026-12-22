@@ -323,7 +323,7 @@
   #wxchip { cursor: pointer; }
   #wxchip:hover { border-color: var(--ice); }
   .fc .day.tap { cursor: pointer; }
-  .fc .day.tap:hover { outline: 2px solid var(--ice); outline-offset: -2px; }
+  @media (hover: hover) { .fc .day.tap:hover { outline: 2px solid var(--ice); outline-offset: -2px; } }   /* mouse only; on touch it would stick */
   /* weather panel */
   .wxnow { display: flex; align-items: center; gap: 12px; padding: 6px 0 12px; border-bottom: 1px solid var(--line); }
   .wxnow .t { font: 700 40px/1 var(--sign); }
@@ -674,25 +674,29 @@
     body.map-open #mapFab { opacity: 0; pointer-events: none; transform: translateY(20px); }
 
     /* resort details = sheet sliding up from the bottom, over list or map */
-    #detail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; z-index: 960;
-              max-height: 86dvh; margin: 0; border-radius: var(--r-float) var(--r-float) 0 0;
-              padding: 8px 16px calc(16px + var(--sab)); background: var(--card);
+    /* the resort card: always as tall as the screen below the status bar, and it slides as one piece.
+       Normal = pushed down so 86% of the screen shows; full = slid all the way up. Only "transform" moves,
+       so nothing is laid out again or resized while it moves (no flicker). */
+    #detail { --peek: max(0px, calc(14dvh - var(--sat)));
+              position: fixed; left: 0; right: 0; bottom: 0; top: var(--sat); width: auto; z-index: 960;
+              max-height: none; margin: 0; border-radius: var(--r-float) var(--r-float) 0 0;
+              padding: 8px 16px calc(16px + var(--sab) + var(--peek)); background: var(--card);
               border: 0; border-top: 1px solid var(--card-line);
-              box-shadow: 0 -2px 0 rgba(95, 177, 236, .35), 0 -14px 44px rgba(10, 30, 60, .35); animation: sheetUp .32s cubic-bezier(.2, .8, .25, 1); }
+              box-shadow: 0 -2px 0 rgba(95, 177, 236, .35), 0 -14px 44px rgba(10, 30, 60, .35);
+              transform: translateY(var(--peek)); will-change: transform;
+              transition: transform .3s cubic-bezier(.2, .8, .25, 1), border-radius .2s;
+              animation: detailUp .32s cubic-bezier(.2, .8, .25, 1); }
+    @keyframes detailUp { from { transform: translateY(100%); } to { transform: translateY(var(--peek)); } }
     #detail::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px;
                       background: var(--card-line); margin: 0 auto 10px; }
     #detail.withmap { padding-top: 0; overflow-x: hidden; }
-    #detail { transition: min-height .3s cubic-bezier(.2, .8, .25, 1), max-height .3s cubic-bezier(.2, .8, .25, 1), border-radius .3s; min-height: 0; }
-    #detail.full { max-height: 100dvh; min-height: 100dvh; border-radius: 0; box-shadow: none; border-top: 0; }
-    #detail.full:not(.withmap) { padding-top: calc(8px + var(--sat)); }
+    #detail.full { --peek: 0px; border-radius: 0; border-top: 0; }
     /* map from the very top (under the status bar), edge to edge; the pill and buttons sit below the status bar */
-    .dmini { transition: height .3s cubic-bezier(.2, .8, .25, 1); }
-    #detail.full .dmini { border-radius: 0; height: calc(250px + var(--sat)); }
-    #detail.full.withmap::before { top: calc(7px + var(--sat)); }
-    #detail.full .dmini .expand, #detail.full .dmini .mback { top: calc(18px + var(--sat)); }
+
     #detail.withmap::before { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); z-index: 600; margin: 0;
                               background: rgba(255, 255, 255, .9); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
-    #detail.withmap .dmini { display: block; margin-top: 0; border-radius: var(--r-float) var(--r-float) 0 0; }
+    #detail.withmap .dmini { display: block; margin-top: 0; border-radius: var(--r-float) var(--r-float) 0 0; transition: border-radius .2s; }
+    #detail.full.withmap .dmini { border-radius: 0; }                 /* full screen: square top corners */
     #scrim { display: block; }
     #scrim[hidden] { display: none; }
     button.dmap { display: inline-flex; }
@@ -2143,11 +2147,6 @@ function setDetailFull(on) {
   if (!phone() || det.hidden || det.classList.contains("full") === on) return;
   det.classList.toggle("full", on);
   if (!on) { $("dDay")?.remove(); det.querySelectorAll(".fc .day.sel").forEach(d => d.classList.remove("sel")); det.scrollTo({ top: 0 }); }
-  setTimeout(() => {                                               // the map changed height: redraw it around the route
-    if (!mini) return;
-    mini.invalidateSize();
-    if (miniFit) mini.fitBounds(miniFit, { paddingTopLeft: [40, 56], paddingBottomRight: [40, 44], animate: false });
-  }, 330);
 }
 // one forecast day, hour by hour, right under the forecast
 async function showResortDay(i, k) {
@@ -2578,8 +2577,45 @@ function sheetSwipe(sheet, close, opts = {}) {
   sheet.addEventListener("touchend", end); sheet.addEventListener("touchcancel", end);
   sheet.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
 }
-sheetSwipe($("detail"), () => { closeDetail(); if (!mapOpen()) select(null); },
-           { expand: () => setDetailFull(true), shrink: () => setDetailFull(false), isFull: () => $("detail").classList.contains("full") });
+detailDrag($("detail"));
+function detailDrag(det) {
+  let y0 = null, x0 = 0, t0 = 0, base = 0, pos = 0, dragging = false, moved = false;
+  const restY = () => { const m = new DOMMatrix(getComputedStyle(det).transform); return m.m42; };
+  det.addEventListener("touchstart", e => {
+    if (!phone() || det.scrollTop > 0 || e.target.closest("select, input, .hours, .fc")) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = performance.now(); dragging = false; moved = false;
+  }, { passive: true });
+  det.addEventListener("touchmove", e => {
+    if (y0 == null) return;
+    const ny = e.touches[0].clientY - y0, nx = e.touches[0].clientX - x0;
+    const full = det.classList.contains("full");
+    if (!dragging) {
+      if (Math.abs(ny) < 8 && Math.abs(nx) < 8) return;
+      if (Math.abs(ny) <= Math.abs(nx) || det.scrollTop > 0 || (full && ny < 0)) { y0 = null; return; }   // sideways, or scrolling the full card
+      dragging = true; base = restY(); det.style.transition = "none"; det.style.animation = "none";
+    }
+    e.preventDefault(); moved = true;
+    pos = Math.max(0, base + ny);                                  // never above the top
+    det.style.transform = `translateY(${pos}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null || !dragging) { y0 = null; return; }
+    const dt = Math.max(1, performance.now() - t0), v = (pos - base) / dt;    // px per ms, + = down
+    const top = det.getBoundingClientRect().top, peek = parseFloat(getComputedStyle(det).getPropertyValue("--peek")) || innerHeight * .14;
+    det.style.transition = "";
+    if (top > innerHeight / 2 || (v > .9 && !det.classList.contains("full") && pos > base)) {   // past the middle (or flicked down): close
+      det.style.transform = "translateY(100%)";
+      setTimeout(() => { closeDetail(); if (!mapOpen()) select(null); det.style.transform = ""; }, 260);
+    } else {
+      const wantFull = v < -.4 || (v <= .4 && pos < peek / 2);
+      requestAnimationFrame(() => { det.style.transform = ""; setDetailFull(wantFull); });
+    }
+    y0 = null; dragging = false;
+    setTimeout(() => { moved = false; }, 400);
+  };
+  det.addEventListener("touchend", end); det.addEventListener("touchcancel", end);
+  det.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+}
 sheetSwipe($("settings"), () => closeSettings());
 sheetSwipe($("filters"), () => hidePanel("filters"));
 sheetSwipe($("wxsheet"), () => hidePanel("wxsheet"));
