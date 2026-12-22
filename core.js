@@ -36,12 +36,13 @@
     try { const v = await loader(); ls.set("p:" + key, { t: Date.now(), v }); return v; }
     catch (e) { if (hit && Date.now() - hit.t < 24 * 3600e3) return hit.v; throw e; }       // offline: last copy (up to a day old)
   }
+  const siteData = () => cached("snapshot", () => persisted("live", async () => {
+    const r = await fetch(dataUrl("live.json"), { cache: "no-cache" });
+    if (!r.ok) throw new Error(`website data: HTTP ${r.status}`);
+    return r.json();
+  }, 10 * 60 * 1000), 5 * 60 * 1000);
   async function snapshot(source) {
-    const d = await cached("snapshot", () => persisted("live", async () => {
-      const r = await fetch(dataUrl("live.json"), { cache: "no-cache" });
-      if (!r.ok) throw new Error(`website data: HTTP ${r.status}`);
-      return r.json();
-    }, 10 * 60 * 1000), 5 * 60 * 1000);
+    const d = await siteData();
     rememberPositions(d);
     const out = {};
     for (const o of d.sources?.[source] || []) out[o.slug] = newResort({ ...o, refs: o.refs || {}, warnings: o.warnings || [], aliases: o.aliases || [] });
@@ -385,7 +386,11 @@
 
   // ------------------------------------------------------------------ LiftRadar
   async function fetchLiftradar(home, radiusKm, countries) {
-    const data = await persisted("lrindex", () => getJson(LR_INDEX, 3600 * 1000), 3600 * 1000);   // LiftRadar: each file at most once an hour
+    // the website's file has a copy of LiftRadar's list (one request less on every normal search); a ski trip,
+    // or a website file without the copy, reads LiftRadar itself (each file at most once an hour)
+    let data = null;
+    if (!pageSources()) { try { data = (await siteData()).liftradar || null; } catch {} }
+    data ||= await persisted("lrindex", () => getJson(LR_INDEX, 3600 * 1000), 3600 * 1000);
     const items = Array.isArray(data) ? data : (data.resorts || data.items || []);
     const out = {};
     for (const it of items) {

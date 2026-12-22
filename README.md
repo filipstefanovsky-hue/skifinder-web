@@ -32,3 +32,6 @@ can't read directly.
 
 Needs the relay Worker from the app repo (`relay/worker.js`): put its address in `const RELAY = "…"` in `index.html`.
 Without it the ski-trip button is hidden and the website shows the job's 30-minute data.
+
+`live.json` also carries a trimmed copy of LiftRadar's list (`"liftradar"`), so normal searches read one file;
+ski trips still read LiftRadar directly.

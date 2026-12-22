@@ -68,6 +68,29 @@ for name, fetch in (("snezni-telefon", lambda: sf.scrape_home(False)), ("holiday
             describe_page(sf.BASE + "/")
     time.sleep(1)
 
+# LiftRadar's whole list, trimmed to what the app shows, so the app and the website read one file instead of
+# LiftRadar's (bigger) index on every visit. LiftRadar itself updates a few times a day, so a 30-minute copy is as fresh.
+LR_KEEP = ("id", "name", "country", "location", "status", "lifts", "slopes", "snow", "checked_at", "aliases")
+try:
+    def _load_lr():
+        resp = sf.SESSION.get(sf.LIFTRADAR_INDEX, timeout=30)
+        resp.raise_for_status()
+        return resp.json()
+    lr_raw = sf._cached(sf.LIFTRADAR_INDEX, _load_lr, ttl=3600)      # fetch_liftradar below reuses this copy
+    items = lr_raw if isinstance(lr_raw, list) else lr_raw.get("resorts", lr_raw.get("items", []))
+    def _trim(it):
+        o = {k: it[k] for k in LR_KEEP if it.get(k) not in (None, {}, [])}
+        if "location" in o: o["location"] = {"lat": o["location"].get("lat"), "lon": o["location"].get("lon")}
+        if "snow" in o: o["snow"] = {"mountain_cm": o["snow"].get("mountain_cm")}
+        for k in ("lifts", "slopes"):
+            if k in o: o[k] = {"open": o[k].get("open"), "total": o[k].get("total")}
+        return o
+    data["liftradar"] = [_trim(it) for it in items if (it.get("location") or {}).get("lat") is not None]
+    print(f"liftradar: {len(data['liftradar'])} resorts copied")
+except Exception as e:
+    data["errors"]["liftradar"] = str(e)
+    print(f"! liftradar failed: {e}")
+
 # Resorts the lookup couldn't place (e.g. "Jasná (sever, juh)") often are on LiftRadar, which has exact positions:
 # take them from there, so the website file has them and ski trips (short radius, no LiftRadar that far) keep them.
 if any(r.lat is None for rs in parsed.values() for r in rs.values()):
@@ -117,6 +140,6 @@ if todo:
         if missing:
             print(f"  no prices read from {src} ({len(missing)}): {', '.join(sorted(missing))}")
 (out_file.parent / "details.json").write_text(json.dumps(details["resorts"], ensure_ascii=False), encoding="utf-8")
-out_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+out_file.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 if not data["sources"]:
     sys.exit("both sources failed")
