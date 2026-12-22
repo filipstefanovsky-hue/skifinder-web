@@ -20,17 +20,37 @@
   // LiftRadar, Open-Meteo, OSRM, Nominatim, Photon. Snežni telefon and Holidayinfo only work in the app.
   // There a scheduled GitHub job reads those two sites every 30 minutes and leaves data/live.json next to
   // the page; the website takes their resorts from that file (no prices on the website).
-  let webOnly = false;
-  const pageSources = () => !webOnly;
+  // The app reads the same files for a normal search (fast: two small files instead of dozens of pages),
+  // and goes to Snežni telefon and Holidayinfo itself only "On a ski trip" (setLive) or if the website can't be reached.
+  let webOnly = false, live = true;
+  const pageSources = () => !webOnly && live;
+  const SITE_DATA = "https://filipstefanovsky-hue.github.io/skifinder-web/data/";
+  const dataUrl = file => (webOnly ? "data/" : SITE_DATA) + file;
+  // kept on the phone too, so the app has results right away when it opens
+  async function persisted(key, loader, ttl) {
+    const hit = ls.get("p:" + key, null);
+    if (hit && Date.now() - hit.t < ttl) return hit.v;
+    try { const v = await loader(); ls.set("p:" + key, { t: Date.now(), v }); return v; }
+    catch (e) { if (hit && Date.now() - hit.t < 24 * 3600e3) return hit.v; throw e; }       // offline: last copy (up to a day old)
+  }
   async function snapshot(source) {
-    const d = await cached("snapshot", async () => {
-      const r = await fetch("data/live.json", { cache: "no-cache" });
-      if (!r.ok) throw new Error(`data/live.json: HTTP ${r.status}`);
+    const d = await cached("snapshot", () => persisted("live", async () => {
+      const r = await fetch(dataUrl("live.json"), { cache: "no-cache" });
+      if (!r.ok) throw new Error(`website data: HTTP ${r.status}`);
       return r.json();
-    }, 5 * 60 * 1000);
+    }, 10 * 60 * 1000), 5 * 60 * 1000);
     const out = {};
     for (const o of d.sources?.[source] || []) out[o.slug] = newResort({ ...o, refs: o.refs || {}, warnings: o.warnings || [], aliases: o.aliases || [] });
     return out;
+  }
+
+  async function viaSite(source, liveFn) {
+    if (pageSources()) return liveFn();
+    try {
+      const got = await snapshot(source);
+      if (Object.keys(got).length || webOnly) return got;
+    } catch (e) { if (webOnly) throw e; }
+    return liveFn();                                              // app without the website: read the source itself
   }
 
   const KNOWN_SLUGS = {
@@ -306,7 +326,7 @@
 
   // ------------------------------------------------------------------ LiftRadar
   async function fetchLiftradar(home, radiusKm, countries) {
-    const data = await getJson(LR_INDEX, 3600 * 1000);              // LiftRadar: each file at most once an hour
+    const data = await persisted("lrindex", () => getJson(LR_INDEX, 3600 * 1000), 3600 * 1000);   // LiftRadar: each file at most once an hour
     const items = Array.isArray(data) ? data : (data.resorts || data.items || []);
     const out = {};
     for (const it of items) {
@@ -402,11 +422,11 @@
       if (r.lat != null) continue;
       if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
       // the website gets positions from the scheduled job; looking up here costs ~1 s per try on every visit
-      if (!pageSources()) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }
+      if (webOnly) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }
       if (misses[r.slug] && Date.now() - misses[r.slug] < 7 * 864e5) { r.warnings.push("no coordinates found"); continue; }
       log(`  locating ${r.name} …`);
       const slovak = r.refs.holidayinfo && !r.refs["snezni-telefon"];
-      const address = slovak || !pageSources() ? null : await sneznAddress(r);
+      const address = slovak || webOnly ? null : await sneznAddress(r);
       let found = null, source = null;
       const tries = slovak ? [[`${r.name}, Slovakia`, "name"], [`${r.name} lyžiarske stredisko`, "name"], [r.name, "name"]]
                            : [[address, "address"], [`${r.name} smučišče`, "name"], [r.name, "name"]];
@@ -470,12 +490,12 @@
     const sources = [
       ["snezni-telefon", async () => {
         if (haversine(home, [46.05, 14.5]) > radius + 100 || (countries && !countries.has("si"))) return {};
-        const st = pageSources() ? await scrapeSnezni() : await snapshot("snezni-telefon");
+        const st = await viaSite("snezni-telefon", scrapeSnezni);
         if (!Object.keys(st).length) log("! No resorts parsed from Snežni telefon - its page layout may have changed.");
         return st;
       }],
       ["holidayinfo", async () => (!nearSlovakia(home, radius) || (countries && !countries.has("sk"))) ? {}
-                                   : pageSources() ? fetchHolidayinfo() : snapshot("holidayinfo")],
+                                   : viaSite("holidayinfo", fetchHolidayinfo)],
       ["liftradar", () => fetchLiftradar(home, radius, countries)],
     ];
     const t0 = performance.now(), took = {};
@@ -645,10 +665,11 @@
     const out = { website: null, prices: null, extra: {}, links: {} };
     if (!pageSources()) {                 // website: prices and sites from the daily job
       try {
-        const all = await cached("snapshot-details", async () => {
-          const r = await fetch("data/details.json", { cache: "no-cache" });
-          return r.ok ? r.json() : {};
-        }, 60 * 60 * 1000);
+        const all = await cached("snapshot-details", () => persisted("details", async () => {
+          const r = await fetch(dataUrl("details.json"), { cache: "no-cache" });
+          if (!r.ok) throw new Error(`website prices: HTTP ${r.status}`);
+          return r.json();
+        }, 6 * 3600e3), 60 * 60 * 1000);
         for (const src of ["snezni-telefon", "holidayinfo"]) {
           const hit = refs[src] && all[`${src}:${refs[src]}`];
           if (!hit) continue;
@@ -712,8 +733,7 @@
     if (!want.size) return [];
     const anywhere = home || [47, 11];
     const collected = [];
-    const list = pageSources() ? [["snezni-telefon", scrapeSnezni], ["holidayinfo", fetchHolidayinfo]]
-                               : [["snezni-telefon", () => snapshot("snezni-telefon")], ["holidayinfo", () => snapshot("holidayinfo")]];
+    const list = [["snezni-telefon", () => viaSite("snezni-telefon", scrapeSnezni)], ["holidayinfo", () => viaSite("holidayinfo", fetchHolidayinfo)]];
     for (const [name, fn] of [...list, ["liftradar", () => fetchLiftradar(anywhere, 20000, null)]]) {
       let items = {};
       try { items = await fn(); } catch (e) { log(`! ${name} failed: ${e.message}`); }
@@ -755,6 +775,7 @@
     details(refs) { return details(refs || {}); },
     clearCache() { mem.clear(); },             // "On a ski trip" refresh: read the sources again
     setWebOnly(v) { webOnly = !!v; },
+    setLive(v) { live = !!v; },                // app: true "On a ski trip", false = use the website's data
     get webOnly() { return webOnly; },
     _test: { fetchHolidayinfo, nearSlovakia, dayInRange, scrapeSnezni, groupParts, mergeSources, knownCoords },
     // exposed for testing
