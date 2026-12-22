@@ -688,29 +688,32 @@
     body.map-open #mapFab { opacity: 0; pointer-events: none; transform: translateY(20px); }
 
     /* resort details = sheet sliding up from the bottom, over list or map */
-    /* the resort card: always as tall as the screen below the status bar, and it slides as one piece.
-       Normal = pushed down so 86% of the screen shows; full = slid all the way up. Only "transform" moves,
-       so nothing is laid out again or resized while it moves (no flicker). */
-    #detail { --peek: max(0px, calc(14dvh - var(--sat)));
+    /* The resort card is always as tall as the screen below the status bar; only paint-cheap properties move, so
+       nothing is laid out again or resized while it moves (no flicker).
+       With a map: the map is already as tall as it gets in full screen, and the card hides its top part (--clip).
+       Pulling up "unrolls" the map: the hidden part shows, the content below it stays where it is.
+       Without a map: the card slides up (--rest). */
+    #detail { --peek: max(0px, calc(14dvh - var(--sat))); --rest: var(--peek); --clip: 0px;
               position: fixed; left: 0; right: 0; bottom: 0; top: var(--sat); width: auto; z-index: 960;
               max-height: none; margin: 0; border-radius: var(--r-float) var(--r-float) 0 0;
-              padding: 8px 16px calc(16px + var(--sab) + var(--peek)); background: var(--card);
+              padding: 8px 16px calc(16px + var(--sab) + var(--rest)); background: var(--card);
               border: 0; border-top: 1px solid var(--card-line);
               box-shadow: 0 -2px 0 rgba(95, 177, 236, .35), 0 -14px 44px rgba(10, 30, 60, .35);
-              transform: translateY(var(--peek)); will-change: transform;
-              transition: transform .3s cubic-bezier(.2, .8, .25, 1), border-radius .2s;
+              transform: translateY(var(--rest)); will-change: transform;
+              transition: transform .3s cubic-bezier(.2, .8, .25, 1), clip-path .3s cubic-bezier(.2, .8, .25, 1), border-radius .2s;
               animation: detailUp .32s cubic-bezier(.2, .8, .25, 1); }
-    @keyframes detailUp { from { transform: translateY(100%); } to { transform: translateY(var(--peek)); } }
+    @keyframes detailUp { from { transform: translateY(100%); } to { transform: translateY(var(--rest)); } }
     #detail::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 999px;
                       background: var(--card-line); margin: 0 auto 10px; }
-    #detail.withmap { padding-top: 0; overflow-x: hidden; }
-    #detail.full { --peek: 0px; border-radius: 0; border-top: 0; }
-    /* map from the very top (under the status bar), edge to edge; the pill and buttons sit below the status bar */
-
-    #detail.withmap::before { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); z-index: 600; margin: 0;
-                              background: rgba(255, 255, 255, .9); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
-    #detail.withmap .dmini { display: block; margin-top: 0; border-radius: var(--r-float) var(--r-float) 0 0; transition: border-radius .2s; }
-    #detail.full.withmap .dmini { border-radius: 0; }                 /* full screen: square top corners */
+    #detail.full { --rest: 0px; border-radius: 0; border-top: 0; }
+    #detail.withmap { --rest: 0px; --clip: var(--peek); padding-top: 0; overflow-x: hidden; border: 0; border-radius: 0; box-shadow: none;
+                      clip-path: inset(var(--clip) 0 0 0 round var(--r-float) var(--r-float) 0 0); }
+    #detail.withmap.full { --clip: 0px; clip-path: inset(0 0 0 0 round 0 0 0 0); }
+    #detail.withmap::before { position: absolute; left: 50%; top: 7px; transform: translate(-50%, var(--clip)); z-index: 600; margin: 0;
+                              background: rgba(255, 255, 255, .9); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .3s cubic-bezier(.2, .8, .25, 1); }
+    #detail.withmap .dmini { display: block; margin-top: 0; height: calc(200px + var(--peek)); border-radius: 0; }
+    #detail.withmap .dmini .expand, #detail.withmap .dmini .mback { transform: translateY(var(--clip)); transition: transform .3s cubic-bezier(.2, .8, .25, 1); }
+    #detail.dragging, #detail.dragging::before, #detail.dragging .dmini .expand, #detail.dragging .dmini .mback { transition: none !important; }
     #scrim { display: block; }
     #scrim[hidden] { display: none; }
     button.dmap { display: inline-flex; }
@@ -2203,7 +2206,9 @@ const BACK_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" s
 function setDetailFull(on) {
   const det = $("detail");
   if (!phone() || det.hidden || det.classList.contains("full") === on) return;
+  const hidden = $("dMini") ? $("dMini").offsetHeight - 200 : 0;
   det.classList.toggle("full", on);
+  if (mini && hidden > 0) mini.panBy([0, on ? hidden / 2 : -hidden / 2], { duration: .3 });   // route to the middle of what shows
   if (!on) { $("dDay")?.remove(); det.querySelectorAll(".fc .day.sel").forEach(d => d.classList.remove("sel")); det.scrollTo({ top: 0 }); }
 }
 // one forecast day, hour by hour, right under the forecast
@@ -2320,6 +2325,8 @@ function lockScroll() {
 
 // ---------- the sheet's mini map (phone): route preview with the ski car ----------
 let mini = null, miniReq = 0, miniFit = null;
+// how much of the mini map is hidden at normal size (it is drawn at its full-screen height)
+const miniHidden = () => { const d = $("dMini"); return d && !$("detail").classList.contains("full") ? Math.max(0, d.offsetHeight - 200) : 0; };
 function dropMiniMap() { miniReq++; if (mini) { mini.remove(); mini = null; } }
 async function showMiniMap(i) {
   dropMiniMap();
@@ -2334,7 +2341,7 @@ async function showMiniMap(i) {
   L.marker(state.home, { interactive: false, icon: L.divIcon({ className: "", html: '<div class="homedot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(mini);
   L.marker(dest, { interactive: false, icon: peakIcon(kind(r)), zIndexOffset: 1000 }).addTo(mini);
   miniFit = L.latLngBounds([state.home, dest]);
-  mini.fitBounds(miniFit, { paddingTopLeft: [40, 46], paddingBottomRight: [40, 44] });
+  mini.fitBounds(miniFit, { paddingTopLeft: [40, 46 + miniHidden()], paddingBottomRight: [40, 44] });
   let d = null;
   try { d = await api.route(state.home, dest); } catch { d = null; }
   if (id !== miniReq || !mini) return;
@@ -2342,7 +2349,7 @@ async function showMiniMap(i) {
     $("miniLabel").textContent = `${fmtMin(d.minutes)} · ${d.km} km by road`;
     fillDetailRoute(i, d);
     miniFit = L.latLngBounds(d.coords);
-    mini.fitBounds(miniFit, { paddingTopLeft: [40, 46], paddingBottomRight: [40, 44], animate: false });
+    mini.fitBounds(miniFit, { paddingTopLeft: [40, 46 + miniHidden()], paddingBottomRight: [40, 44], animate: false });
     setTimeout(() => { if (id === miniReq && mini) driveRoute(d.coords, () => id !== miniReq, mini, { small: true }); }, 250);
   } else {
     L.polyline([state.home, dest], { color: "#3a8fd6", weight: 2.5, dashArray: "6 8" }).addTo(mini);
@@ -2637,8 +2644,17 @@ function sheetSwipe(sheet, close, opts = {}) {
 }
 detailDrag($("detail"));
 function detailDrag(det) {
-  let y0 = null, x0 = 0, t0 = 0, base = 0, pos = 0, dragging = false, moved = false;
-  const restY = () => { const m = new DOMMatrix(getComputedStyle(det).transform); return m.m42; };
+  // t = how far the card is from its normal size: 0 normal, -peek full screen, > 0 pulled down (towards closing)
+  let y0 = null, x0 = 0, t0 = 0, base = 0, t = 0, dragging = false, moved = false, wasFull = false;
+  const sat = () => parseFloat(getComputedStyle(det).top) || 0;
+  const peek = () => Math.max(0, innerHeight * .14 - sat());
+  const show = v => {                                              // draw the card at offset v while the finger moves
+    const p = peek();
+    if (det.classList.contains("withmap")) {                       // unroll the map: less of it hidden; below 0 the card slides down
+      det.style.setProperty("--clip", `${Math.max(0, p + Math.min(v, 0))}px`);
+      det.style.transform = v > 0 ? `translateY(${v}px)` : "translateY(0)";
+    } else det.style.transform = `translateY(${Math.max(0, p + v)}px)`;
+  };
   det.addEventListener("touchstart", e => {
     if (!phone() || det.scrollTop > 0 || e.target.closest("select, input, .hours, .fc")) { y0 = null; return; }
     y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = performance.now(); dragging = false; moved = false;
@@ -2650,23 +2666,29 @@ function detailDrag(det) {
     if (!dragging) {
       if (Math.abs(ny) < 8 && Math.abs(nx) < 8) return;
       if (Math.abs(ny) <= Math.abs(nx) || det.scrollTop > 0 || (full && ny < 0)) { y0 = null; return; }   // sideways, or scrolling the full card
-      dragging = true; base = restY(); det.style.transition = "none"; det.style.animation = "none";
+      dragging = true; wasFull = full; base = full ? -peek() : 0;
+      det.classList.add("dragging"); det.style.animation = "none";
+      show(base); det.classList.remove("full");                     // inline values take over while dragging
     }
     e.preventDefault(); moved = true;
-    pos = Math.max(0, base + ny);                                  // never above the top
-    det.style.transform = `translateY(${pos}px)`;
+    t = Math.max(-peek(), base + ny);                              // never further up than full screen
+    show(t);
   }, { passive: false });
   const end = () => {
     if (y0 == null || !dragging) { y0 = null; return; }
-    const dt = Math.max(1, performance.now() - t0), v = (pos - base) / dt;    // px per ms, + = down
-    const top = det.getBoundingClientRect().top, peek = parseFloat(getComputedStyle(det).getPropertyValue("--peek")) || innerHeight * .14;
-    det.style.transition = "";
-    if (top > innerHeight / 2 || (v > .9 && !det.classList.contains("full") && pos > base)) {   // past the middle (or flicked down): close
+    const dt = Math.max(1, performance.now() - t0), v = (t - base) / dt;     // px per ms, + = down
+    const visibleTop = sat() + peek() + t;
+    det.classList.remove("dragging");
+    if (visibleTop > innerHeight / 2 || (v > .9 && !wasFull && t > 0)) {    // past the middle (or flicked down): close
       det.style.transform = "translateY(100%)";
-      setTimeout(() => { closeDetail(); if (!mapOpen()) select(null); det.style.transform = ""; }, 260);
+      setTimeout(() => { closeDetail(); if (!mapOpen()) select(null); det.style.transform = ""; det.style.removeProperty("--clip"); }, 280);
     } else {
-      const wantFull = v < -.4 || (v <= .4 && pos < peek / 2);
-      requestAnimationFrame(() => { det.style.transform = ""; setDetailFull(wantFull); });
+      const wantFull = v < -.4 || (v <= .4 && t < -peek() / 2);
+      if (wasFull) det.classList.add("full");                      // put the state back, then animate to the chosen one
+      requestAnimationFrame(() => {
+        det.style.transform = ""; det.style.removeProperty("--clip");
+        if (wantFull !== wasFull) setDetailFull(wantFull);
+      });
     }
     y0 = null; dragging = false;
     setTimeout(() => { moved = false; }, 400);
