@@ -42,9 +42,32 @@
       if (!r.ok) throw new Error(`website data: HTTP ${r.status}`);
       return r.json();
     }, 10 * 60 * 1000), 5 * 60 * 1000);
+    rememberPositions(d);
     const out = {};
     for (const o of d.sources?.[source] || []) out[o.slug] = newResort({ ...o, refs: o.refs || {}, warnings: o.warnings || [], aliases: o.aliases || [] });
     return out;
+  }
+
+  // Positions the scheduled job found, by source page and by name. A live read (ski trip) has no positions,
+  // so it takes them from here; kept on the device so they're there even if the website can't be reached.
+  let sitePos = null;
+  function rememberPositions(d) {
+    const pos = {};
+    for (const list of Object.values(d.sources || {})) for (const o of list) {
+      if (o.lat == null) continue;
+      const p = [o.lat, o.lon, o.coord_source || "website"];
+      for (const [src, slug] of Object.entries(o.refs || {})) pos[`${src}:${slug}`] = p;
+      if (o.source && o.slug) pos[`${o.source}:${o.slug}`] = p;
+      for (const n of [o.name, ...(o.aliases || [])]) if (n && norm(n).length >= 4) pos["n:" + norm(n)] ||= p;
+    }
+    if (Object.keys(pos).length) { sitePos = pos; ls.set("sitePos", pos); }
+  }
+  function sitePosition(r) {
+    sitePos ||= ls.get("sitePos", {});
+    for (const [src, slug] of Object.entries(r.refs || {})) if (sitePos[`${src}:${slug}`]) return sitePos[`${src}:${slug}`];
+    if (r.source && sitePos[`${r.source}:${r.slug}`]) return sitePos[`${r.source}:${r.slug}`];
+    for (const n of [r.name, ...(r.aliases || [])]) if (n && sitePos["n:" + norm(n)]) return sitePos["n:" + norm(n)];
+    return null;
   }
 
   async function viaSite(source, liveFn) {
@@ -105,8 +128,16 @@
   }
   async function getText(url) {
     return cached(url, async () => {
-      const via = !NATIVE_HTTP && relay && RELAYED.test(url) ? `${relay}?url=${encodeURIComponent(url)}` : url;
-      const r = await fetch(via, { headers: hdrs({ "Accept-Language": "sl,en;q=0.8" }) });
+      // the two resort sites go through the relay when there is one (faster: Cloudflare keeps each page 2 minutes);
+      // the app falls back to reading the site itself if the relay is down
+      if (relay && RELAYED.test(url)) {
+        try {
+          const r = await fetch(`${relay}?url=${encodeURIComponent(url)}`);
+          if (r.ok) return r.text();
+          if (!NATIVE_HTTP) throw new Error(`relay ${r.status}`);
+        } catch (e) { if (!NATIVE_HTTP) throw e; }
+      }
+      const r = await fetch(url, { headers: hdrs({ "Accept-Language": "sl,en;q=0.8" }) });
       if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
       return r.text();
     });
@@ -433,6 +464,8 @@
       const k = knownCoords(r);
       if (k) { [r.lat, r.lon] = k; r.coord_source = "known"; r.warnings = r.warnings.filter(w => !w.startsWith("no coordinates")); continue; }
       if (r.lat != null) continue;
+      const sp = sitePosition(r);
+      if (sp) { [r.lat, r.lon, r.coord_source] = sp; r.warnings = r.warnings.filter(w => !w.startsWith("no coordinates")); continue; }
       if (coords[r.slug]) { Object.assign(r, { lat: coords[r.slug].lat, lon: coords[r.slug].lon, coord_source: coords[r.slug].source }); continue; }
       // the website gets positions from the scheduled job; looking up here costs ~1 s per try on every visit
       if (webOnly) { if (!r.warnings.some(w => w.startsWith("no coordinates"))) r.warnings.push("no coordinates found"); continue; }

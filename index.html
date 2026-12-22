@@ -886,11 +886,13 @@ const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const ON_SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === "http:";
 const WEB = !NATIVE && !ON_SERVER;
 const LOCAL = NATIVE || WEB || new URLSearchParams(location.search).has("local");
-// The website's ski trip reads the resort sites through a Cloudflare Worker (relay/worker.js in the app repo).
+// Ski trips read the resort sites through a Cloudflare Worker (relay/worker.js in the app repo): the website needs it,
+// the app uses it because it's faster (and reads the sites itself if the Worker is down).
 // Paste the Worker's address here, e.g. "https://skifinder-relay.yourname.workers.dev"; empty = no ski trip on the website.
 const RELAY = "https://dawn-wave-1b47.filipstefanovsky.workers.dev";
 const TRIP_OK = !WEB || !!RELAY;
-if (WEB && window.SkiCore) { SkiCore.setWebOnly(true); SkiCore.setRelay(RELAY); SkiCore.setLive(false); }
+if (window.SkiCore && !ON_SERVER) SkiCore.setRelay(RELAY);         // app and website: the resort sites via the relay
+if (WEB && window.SkiCore) { SkiCore.setWebOnly(true); SkiCore.setLive(false); }
 async function serverJson(path, params) {
   const r = await fetch(`${path}?${new URLSearchParams(params)}`);
   const d = await r.json();
